@@ -314,6 +314,9 @@ python sumo/replay.py datasets/attack_techniques/T1110/okta_multiple_accounts_lo
 After ingestion, query your data:
 
 ```sql
+-- All attack data across all sources
+_sourceCategory="csiem/attack_data/*"
+
 -- All Windows events
 _sourceCategory="csiem/attack_data/windows"
 
@@ -328,6 +331,11 @@ _sourceCategory="csiem/attack_data/cloud/aws"
 
 -- Okta events
 _sourceCategory="csiem/attack_data/okta"
+
+-- All attack data in last 15 minutes
+_sourceCategory="csiem/attack_data/*" 
+| timeslice 1m 
+| count by _timeslice
 ```
 
 ## Troubleshooting
