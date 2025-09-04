@@ -22,22 +22,29 @@ campaign:
       replacement: "WORKSTATION-01"
 
     # User account mapping
-    users:
+    regular_users:
       original:
         - "ATTACKRANGE\\Administrator"
-        - "NT AUTHORITY\\SYSTEM"
       replacement: "CORP\\bob.jones"
+      
+    # System accounts - keep as-is (don't change NT AUTHORITY\SYSTEM)
+    # NT AUTHORITY\SYSTEM should remain unchanged as it's a Windows built-in account
 
-    # Network IP mapping - use full IPs for consistency
-    ips:
+    # Network topology - separate victim and attacker IPs
+    victim_ips:
       original:
         - "10.0.1.14"        # Windows Sysmon internal IP
         - "10.0.1.12"        # Windows Sysmon internal IP  
         - "10.0.1.15"        # Windows Sysmon internal IP
-        - "35.157.24.242"    # CrowdStrike agent IP
-        - "3.121.25.25"      # CrowdStrike agent IP  
-        - "3.120.245.220"    # CrowdStrike agent IP
-      replacement: "172.16.10.100"  # Full IP for consistency
+      replacement: "172.16.10.100"  # Primary victim workstation IP
+      
+    # External attacker/infrastructure IPs
+    attacker_ips:
+      original:
+        - "35.157.24.242"    # CrowdStrike external IP (AWS)
+        - "3.121.25.25"      # CrowdStrike external IP (AWS)
+        - "3.120.245.220"    # CrowdStrike external IP (AWS)
+      replacement: "185.220.101.45"  # External threat actor infrastructure
 
   stages:
     # Stage 1: Initial Download
