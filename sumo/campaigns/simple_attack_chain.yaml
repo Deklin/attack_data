@@ -12,30 +12,62 @@ campaign:
     duration_hours: 2       # 2-hour campaign (keeps it compact)
     preserve_gaps: true
     
-  # Simple entity replacements for demonstration
+  # Comprehensive entity mappings based on dataset analysis
   entities:
-    # Windows computers
-    target_computer:
-      original: 
-        - "win-dc-469.attackrange.local"
-        - "win-host-mhaag-attack-range-622"
+    # Windows computer consolidation - all attackrange hosts to single victim
+    computers:
+      original:
+        - "win-dc-877.attackrange.local"
+        - "win-dc-974.attackrange.local" 
+        - "win-dc-807.attackrange.local"
+        - "win-dc-942.attackrange.local"
+        - "win-dc-299.attackrange.local"
+        - "win-dc-792.attackrange.local"
+        - "win-dc-128.attackrange.local"
+        - "win-dc-bpatel-09140-457.attackrange.local"
+        - "ar-win-dc.attackrange.local"
+        - "win-host-847.attackrange.local"
+        - "win-host-692.attackrange.local"
+        - "win-host-987.attackrange.local"
+        - "win-host-root-17044-47.attackrange.local"
+        - "ar-win-2.attackrange.local"
+        - "ip-10-0-1-12.us-west-2.compute.internal"
       replacement: "DESKTOP-VICTIM01.corp.local"
       
-    attacker_ip:
-      original:
-        - "217.241.55.94"
-        - "12.25.72.12"
-      replacement: "185.220.101.45"  # Known malicious IP
-      
-    victim_user:
+    # User account mapping - preserve system accounts
+    regular_users:
       original:
         - "ATTACKRANGE\\Administrator"
       replacement: "CORP\\john.smith"
       
-    internal_ip:
+    # System accounts - keep as-is (don't change NT AUTHORITY\SYSTEM)
+    # NT AUTHORITY\SYSTEM should remain unchanged as it's a Windows built-in account
+      
+    # Network topology - separate victim and attacker IPs
+    victim_ips:
       original:
-        - "10.0.1.14"
-      replacement: "192.168.1.100"
+        - "10.0.1.12"        # Splunk/infrastructure server
+        - "10.0.1.14"        # Primary domain controller IP
+        - "10.0.1.15"        # Workstation/host IP
+      replacement: "192.168.1.100"  # Primary victim workstation IP
+      
+    # External attacker/infrastructure IPs
+    attacker_ips:
+      original:
+        - "217.241.55.94"    # External attacker IP for FTP/RDP
+        - "18.190.133.215"   # Remote target for WMI operations
+        - "35.157.24.242"    # Crowdstrike external IP (AWS)
+        - "3.121.25.25"      # Crowdstrike external IP (AWS)
+        - "52.26.78.84"      # AWS service IP
+        - "99.84.73.60"      # Cloudfront IP
+        - "35.244.181.201"   # Google Cloud IP
+      replacement: "185.220.101.45"  # External threat actor infrastructure
+      
+    # Domain name standardization
+    domains:
+      original:
+        - "attackrange.local"
+      replacement: "corp.local"
       
   stages:
     # Stage 1: Initial Access via BITS Jobs
