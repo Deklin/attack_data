@@ -1,0 +1,79 @@
+# Simple Ransomware Campaign - Lightweight with Known Datasets
+# A quick ransomware simulation using small, verified datasets
+
+campaign:
+  name: "Simple Ransomware Attack"
+  id: "ransomware-simple-001"
+  description: "Lightweight ransomware campaign simulation"
+
+  timeline:
+    start_time: "relative"
+    duration_hours: 1 # Just 1 hour
+
+  entities:
+    computers:
+      original:
+        - "win-dc-469.attackrange.local"
+        - "win-host-mhaag-attack-range-622"
+        - "ar-win-"
+      replacement: "WORKSTATION-01"
+
+    users:
+      original:
+        - "ATTACKRANGE\\Administrator"
+      replacement: "CORP\\bob.jones"
+
+    ips:
+      original:
+        - "10.0.1"
+      replacement: "172.16.10"
+
+  stages:
+    # Stage 1: Initial Download
+    - name: "Malware Download"
+      description: "Download ransomware payload via BITS"
+      timeline_position: 0
+      techniques:
+        - technique_id: "T1197" # BITS Jobs
+          dataset: "datasets/attack_techniques/T1197/atomic_red_team/atomic_red_team.yml"
+          events_limit: 0
+
+    # Stage 2: PowerShell Execution
+    - name: "Payload Execution"
+      description: "Execute ransomware via PowerShell"
+      timeline_position: 20 # 20% = 12 minutes
+      techniques:
+        - technique_id: "T1059.001" # PowerShell
+          dataset: "datasets/attack_techniques/T1059.001/atomic_red_team/atomic_red_team.yml"
+          events_limit: 0
+
+    # Stage 3: Credential Dumping (quick attempt)
+    - name: "Credential Access"
+      description: "Attempt to dump credentials"
+      timeline_position: 40 # 40% = 24 minutes
+      techniques:
+        - technique_id: "T1003.001" # LSASS
+          dataset: "datasets/attack_techniques/T1003.001/atomic_red_team/atomic_red_team.yml"
+          events_limit: 0
+
+    # Stage 4: Data Exfiltration
+    - name: "Data Theft"
+      description: "Exfiltrate data before encryption"
+      timeline_position: 60 # 60% = 36 minutes
+      techniques:
+        - technique_id: "T1048" # Exfiltration
+          dataset: "datasets/attack_techniques/T1048/ftp_connection/ftp_connection.yml"
+          events_limit: 0
+
+    # Stage 5: Defense Evasion
+    - name: "Defense Evasion"
+      description: "Clear Windows event logs"
+      timeline_position: 80 # 80% = 48 minutes
+      techniques:
+        - technique_id: "T1070.001" # Clear Windows Event Logs
+          dataset: "datasets/attack_techniques/T1070.001/atomic_red_team/atomic_red_team.yml"
+          events_limit: 0
+
+  output:
+    format: "unified"
+    preserve_original: true

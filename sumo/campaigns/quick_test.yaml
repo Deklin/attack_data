@@ -1,0 +1,46 @@
+# Quick Test Campaign - Minimal dataset for fast testing
+# Perfect for testing campaign runner functionality
+
+campaign:
+  name: "Quick Test - Recon and Exfil"
+  id: "quick-test-001"
+  description: "Minimal campaign for testing - just reconnaissance and exfiltration"
+  
+  timeline:
+    start_time: "relative"
+    duration_hours: 0.5  # Just 30 minutes
+    
+  entities:
+    # Simple replacements
+    computers:
+      original: 
+        - "attackrange.local"
+      replacement: "victim.local"
+      
+    ips:
+      original:
+        - "10.0.1"
+      replacement: "192.168.1"
+      
+  stages:
+    # Stage 1: Network Discovery
+    - name: "Network Reconnaissance"
+      description: "Initial network discovery"
+      timeline_position: 0
+      techniques:
+        - technique_id: "T1046"  # Network Service Scanning
+          dataset: "datasets/attack_techniques/T1046/atomic_red_team/atomic_red_team.yml"
+          events_limit: 5  # Just 5 events
+          
+    # Stage 2: Simple Exfiltration
+    - name: "Data Exfiltration"
+      description: "Exfiltrate via FTP"
+      timeline_position: 60  # 60% = 18 minutes into 30-min campaign
+      techniques:
+        - technique_id: "T1048"
+          dataset: "datasets/attack_techniques/T1048/ftp_connection/ftp_connection.yml"
+          events_limit: 2  # Just the 2 FTP connections
+          
+  output:
+    format: "unified"
+    preserve_original: true

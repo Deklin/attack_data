@@ -504,9 +504,11 @@ class CampaignRunner:
         events = []
         
         try:
-            # Always use 'none' conversion to keep raw format
-            # Just like replay.py does for Windows-Events with conversion: none
-            conversion = 'none'
+            # Let the converter factory decide based on sourcetype
+            # For XML: will use XMLRawStreamingConverter to handle complete events
+            # For JSON: will use JSONStreamingConverter 
+            # For others: will return None and read line-by-line
+            conversion = None  # Let factory decide based on sourcetype
                 
             # Load events using the SAME converter as replay.py
             total_lines = 0
@@ -534,6 +536,10 @@ class CampaignRunner:
                 batch_size=50
             ):
                 for event in batch:
+                    # Skip LFS pointer lines that somehow got through
+                    if isinstance(event, dict) and '_raw' in event:
+                        if 'version https://git-lfs.github.com' in event['_raw']:
+                            continue  # Skip LFS pointer
                     # Events come back as dicts with '_raw' field for XML/text
                     # or as parsed JSON dicts for JSON files
                     events.append(event)
@@ -558,7 +564,11 @@ class CampaignRunner:
         return events
         
     def _check_lfs_file(self, file_path: Path) -> bool:
-        """Check if file needs LFS download"""
+        """Check if file needs LFS download
+        
+        Returns:
+            True if file is ready to use, False if it's an LFS pointer that couldn't be downloaded
+        """
         if not file_path.exists():
             return False
             
@@ -568,7 +578,20 @@ class CampaignRunner:
                 header = f.read(100)
                 if b'version https://git-lfs.github.com' in header:
                     print(f"     📥 Downloading LFS file: {file_path.name}")
-                    os.system(f'git lfs pull --include="{file_path}"')
+                    result = os.system(f'git lfs pull --include="{file_path}"')
+                    
+                    # Check if download succeeded
+                    if result != 0:
+                        print(f"     ⚠️  Failed to download LFS file")
+                        return False
+                        
+                    # Verify file is no longer a pointer after download
+                    with open(file_path, 'rb') as f2:
+                        new_header = f2.read(100)
+                        if b'version https://git-lfs.github.com' in new_header:
+                            print(f"     ⚠️  File still appears to be LFS pointer after download")
+                            return False
+                            
                     return True
         except:
             pass
@@ -631,13 +654,17 @@ class CampaignRunner:
         for event in timeline:
             event.add_campaign_context(campaign_id, campaign_name)
         
-        # Generate unified log file
+        # Generate unified log file with sourcetype metadata
         output_file = self.output_dir / f"{campaign_id}_{timestamp}.jsonl"
         
         with open(output_file, 'w') as f:
             for event in timeline:
-                # Write raw event data (preserving original format)
-                f.write(event.to_output() + '\n')
+                # Create a wrapper with sourcetype metadata for proper routing
+                output_line = {
+                    '_sourcetype': event.source_type,  # Preserve the sourcetype
+                    '_raw': event.to_output()  # The actual event data
+                }
+                f.write(json.dumps(output_line) + '\n')
                 
         # Generate metadata file
         metadata_file = self.output_dir / f"{campaign_id}_{timestamp}_metadata.yaml"
@@ -716,10 +743,21 @@ class CampaignRunner:
         with open('sumo/config.yaml', 'r') as f:
             main_config = yaml.safe_load(f)
             
-        # Build source config map
+        # Build sourcetype to source mapping
+        sourcetype_to_source = {}
         source_configs = {}
-        for source in main_config['bootstrap'].get('sources', []):
+        
+        # Get sources from the right location in config
+        sources = main_config.get('sumologic', {}).get('collector', {}).get('sources', [])
+        if not sources:
+            # Try alternate location
+            sources = main_config.get('bootstrap', {}).get('sources', [])
+            
+        for source in sources:
             source_configs[source['name']] = source
+            # Map all sourcetypes to this source
+            for sourcetype in source.get('sourcetype_mappings', []):
+                sourcetype_to_source[sourcetype] = source['name']
             
         # Initialize timeshifter for final Sumo ingestion
         # This will shift all events to end at "now" while preserving gaps
@@ -730,32 +768,61 @@ class CampaignRunner:
             'preserve_gaps': True
         })
         
-        # Load and group events by source (keep as raw strings!)
+        # Load and group events by source using sourcetype mapping
         events_by_source = {}
+        unknown_sourcetypes = set()
+        
         with open(output_file, 'r') as f:
             for line in f:
                 line = line.strip()
                 if not line:
                     continue
                     
-                # Determine source from raw line
-                source = self._determine_source(line)
+                # Parse the wrapper to get sourcetype and raw event
+                try:
+                    wrapper = json.loads(line)
+                    sourcetype = wrapper.get('_sourcetype', '')
+                    raw_event = wrapper.get('_raw', line)
+                except:
+                    # Fallback to raw line if not wrapped
+                    raw_event = line
+                    sourcetype = ''
+                
+                # Map sourcetype to Sumo source
+                source = None
+                if sourcetype:
+                    # Try exact match first
+                    source = sourcetype_to_source.get(sourcetype)
+                    
+                    # If no exact match, try partial match
+                    if not source:
+                        for st_pattern, src_name in sourcetype_to_source.items():
+                            if sourcetype.startswith(st_pattern) or st_pattern in sourcetype:
+                                source = src_name
+                                break
+                    
+                    if not source:
+                        unknown_sourcetypes.add(sourcetype)
+                
+                # If still no source, use content-based detection as fallback
+                if not source:
+                    source = self._determine_source(raw_event)
                 
                 if source not in events_by_source:
                     events_by_source[source] = []
                 
-                # Apply timeshift to the raw line
+                # Apply timeshift to the raw event
                 # For XML, wrap in dict temporarily for timeshifter
-                if line.startswith('<'):
+                if raw_event.startswith('<'):
                     # XML event
-                    event_dict = {'_raw': line}
+                    event_dict = {'_raw': raw_event}
                 else:
                     # JSON event - parse for timeshift
                     try:
-                        event_dict = json.loads(line)
+                        event_dict = json.loads(raw_event)
                     except:
                         # If can't parse, keep as raw
-                        event_dict = {'_raw': line}
+                        event_dict = {'_raw': raw_event}
                 
                 # Get source config
                 source_config = source_configs.get(source, {
@@ -781,6 +848,12 @@ class CampaignRunner:
                     final_event = json.dumps(shifted_event)
                     
                 events_by_source[source].append(final_event)
+        
+        # Report unknown sourcetypes
+        if unknown_sourcetypes:
+            print(f"\n  ⚠️  Unknown sourcetypes (using fallback detection):")
+            for st in sorted(unknown_sourcetypes):
+                print(f"     - {st}")
                 
         # Send to Sumo
         total_sent = 0

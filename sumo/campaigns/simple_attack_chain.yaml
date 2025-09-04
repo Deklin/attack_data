@@ -1,0 +1,137 @@
+# Simple Attack Chain Campaign - Lightweight Multi-Stage Attack
+# Uses smaller datasets for faster testing and demonstration
+
+campaign:
+  name: "Simple Attack Chain - Initial Access to Exfiltration"
+  id: "simple-attack-001"
+  description: "Lightweight campaign demonstrating attack progression with small datasets"
+  author: "Security Team"
+  
+  timeline:
+    start_time: "relative"  # Backdate from current time
+    duration_hours: 2       # 2-hour campaign (keeps it compact)
+    preserve_gaps: true
+    
+  # Simple entity replacements for demonstration
+  entities:
+    # Windows computers
+    target_computer:
+      original: 
+        - "win-dc-469.attackrange.local"
+        - "win-host-mhaag-attack-range-622"
+      replacement: "DESKTOP-VICTIM01.corp.local"
+      
+    attacker_ip:
+      original:
+        - "217.241.55.94"
+        - "12.25.72.12"
+      replacement: "185.220.101.45"  # Known malicious IP
+      
+    victim_user:
+      original:
+        - "ATTACKRANGE\\Administrator"
+      replacement: "CORP\\john.smith"
+      
+    internal_ip:
+      original:
+        - "10.0.1.14"
+      replacement: "192.168.1.100"
+      
+  stages:
+    # Stage 1: Initial Access via BITS Jobs
+    - name: "Initial Access"
+      description: "Malicious download via BITS"
+      timeline_position: 0  # Start immediately
+      techniques:
+        - technique_id: "T1197"
+          dataset: "datasets/attack_techniques/T1197/atomic_red_team/atomic_red_team.yml"
+          events_limit: 10  # Just 10 events
+          notes: "BITS job downloading malicious payload"
+          
+    # Stage 2: Execution of Payload
+    - name: "Execution"
+      description: "Malicious payload executes"
+      timeline_position: 10  # 10% into campaign (12 minutes in 2-hour campaign)
+      techniques:
+        - technique_id: "T1059.001"  # PowerShell
+          dataset: "datasets/attack_techniques/T1059.001/atomic_red_team/atomic_red_team.yml"
+          events_limit: 20  # Small sample
+          notes: "PowerShell execution of malicious commands"
+          
+    # Stage 3: Discovery
+    - name: "Discovery"
+      description: "Attacker performs basic discovery"
+      timeline_position: 25  # 25% into campaign (30 minutes)
+      techniques:
+        - technique_id: "T1057"  # Process Discovery
+          dataset: "datasets/attack_techniques/T1057/atomic_red_team/atomic_red_team.yml"
+          events_limit: 15
+          notes: "Enumerating running processes"
+          
+        - technique_id: "T1083"  # File and Directory Discovery
+          dataset: "datasets/attack_techniques/T1083/atomic_red_team/atomic_red_team.yml"
+          events_limit: 10
+          notes: "Searching for interesting files"
+          
+    # Stage 4: Credential Access
+    - name: "Credential Dumping"
+      description: "Attempt to steal credentials"
+      timeline_position: 40  # 40% into campaign (48 minutes)
+      techniques:
+        - technique_id: "T1003.001"  # LSASS Memory
+          dataset: "datasets/attack_techniques/T1003.001/atomic_red_team/atomic_red_team.yml"
+          events_limit: 5  # Just a few events to show the attempt
+          notes: "Dumping LSASS memory for credentials"
+          
+    # Stage 5: Persistence
+    - name: "Establish Persistence"
+      description: "Create backdoor for future access"
+      timeline_position: 55  # 55% into campaign (66 minutes)
+      techniques:
+        - technique_id: "T1547.001"  # Registry Run Keys
+          dataset: "datasets/attack_techniques/T1547.001/atomic_red_team/atomic_red_team.yml"
+          events_limit: 10
+          notes: "Adding registry keys for persistence"
+          
+    # Stage 6: Collection
+    - name: "Data Collection"
+      description: "Collect sensitive files"
+      timeline_position: 70  # 70% into campaign (84 minutes)
+      techniques:
+        - technique_id: "T1074"  # Data Staged
+          dataset: "datasets/attack_techniques/T1074/atomic_red_team/atomic_red_team.yml"
+          events_limit: 10
+          notes: "Staging data for exfiltration"
+          
+    # Stage 7: Exfiltration
+    - name: "Data Exfiltration"
+      description: "Exfiltrate collected data"
+      timeline_position: 85  # 85% into campaign (102 minutes)
+      techniques:
+        - technique_id: "T1048"  # Exfiltration Over Alternative Protocol
+          dataset: "datasets/attack_techniques/T1048/ftp_connection/ftp_connection.yml"
+          events_limit: 5  # Just show the connection
+          notes: "FTP connection to exfiltrate data"
+          
+  output:
+    format: "unified"
+    preserve_original: true
+    add_campaign_metadata: true
+    
+  # Detection opportunities
+  detections:
+    - name: "PowerShell execution with suspicious commands"
+      technique: "T1059.001"
+      severity: "high"
+      
+    - name: "LSASS memory access"
+      technique: "T1003.001"
+      severity: "critical"
+      
+    - name: "Registry persistence mechanisms"
+      technique: "T1547.001"
+      severity: "high"
+      
+    - name: "Outbound FTP connection"
+      technique: "T1048"
+      severity: "medium"

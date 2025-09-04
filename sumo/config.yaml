@@ -155,6 +155,29 @@ sumologic:
             - path: "CreationTime" # Activity timestamp
               format: "auto" # ISO8601
 
+      # Zeek/Bro Network Logs Source
+      - name: Zeek-Network
+        description: Zeek (formerly Bro) network security monitor logs
+        category: csiem/attack_data/network/zeek
+        parser_path: /Parsers/System/Zeek/Zeek
+        batch_size: 100
+        format: JSON
+        conversion: none
+        # Splunk sourcetype mappings
+        sourcetype_mappings:
+          - bro:conn:json
+          - zeek:conn
+          - zeek:dns
+          - zeek:http
+          - zeek:ssl
+          - zeek:files
+          - zeek:x509
+        # Timeshift configuration for Zeek events
+        timeshift:
+          fields:
+            - path: "ts" # Timestamp field
+              format: "auto" # ISO8601 or epoch
+
       # Linux Sysmon Source
       - name: Linux-Sysmon
         description: Linux Sysmon events for system monitoring and threat detection

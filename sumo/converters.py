@@ -40,6 +40,117 @@ class StreamingConverter(ABC):
             return str(obj)
 
 
+class XMLRawStreamingConverter(StreamingConverter):
+    """Generic XML streaming converter that preserves raw XML format
+    
+    Handles any XML file with multiple root elements (common in log files).
+    Uses xml.sax for proper XML parsing without loading entire file into memory.
+    """
+    
+    def convert_stream(self, file_handle: IO) -> Iterator[Dict]:
+        """Stream XML events as raw XML strings, preserving complete elements
+        
+        Uses a SAX parser to properly handle XML while preserving raw format.
+        Works with files containing multiple root elements (like Windows Event logs).
+        """
+        import xml.sax
+        from xml.sax.handler import ContentHandler
+        from io import StringIO
+        
+        class EventCollector(ContentHandler):
+            """SAX handler that collects complete XML elements"""
+            def __init__(self, root_element_name='Event'):
+                self.root_element_name = root_element_name
+                self.current_event = None
+                self.events = []
+                self.depth = 0
+                self.capturing = False
+                
+            def startDocument(self):
+                pass
+                
+            def startElement(self, name, attrs):
+                if name == self.root_element_name and self.depth == 0:
+                    # Start capturing a new event
+                    self.current_event = StringIO()
+                    self.capturing = True
+                    self.current_event.write(f'<{name}')
+                    for attr_name, attr_value in attrs.items():
+                        # Properly escape attribute values
+                        attr_value = attr_value.replace('"', '&quot;')
+                        self.current_event.write(f' {attr_name}="{attr_value}"')
+                    self.current_event.write('>')
+                elif self.capturing:
+                    # Write nested element
+                    self.current_event.write(f'<{name}')
+                    for attr_name, attr_value in attrs.items():
+                        attr_value = attr_value.replace('"', '&quot;')
+                        self.current_event.write(f' {attr_name}="{attr_value}"')
+                    self.current_event.write('>')
+                
+                if self.capturing:
+                    self.depth += 1
+                    
+            def endElement(self, name):
+                if self.capturing:
+                    self.current_event.write(f'</{name}>')
+                    self.depth -= 1
+                    
+                    if name == self.root_element_name and self.depth == 0:
+                        # Finished capturing event
+                        self.events.append(self.current_event.getvalue())
+                        self.current_event = None
+                        self.capturing = False
+                        
+            def characters(self, content):
+                if self.capturing and self.current_event:
+                    # Escape special characters in content
+                    content = content.replace('&', '&amp;')
+                    content = content.replace('<', '&lt;')
+                    content = content.replace('>', '&gt;')
+                    self.current_event.write(content)
+        
+        # Since Windows Event logs have multiple root elements, we need to wrap them
+        # Read the content and check what kind of XML we have
+        content = file_handle.read()
+        
+        # Check if this looks like Windows Event logs (multiple Event roots)
+        if isinstance(content, bytes):
+            content = content.decode('utf-8', errors='ignore')
+            
+        # For files with multiple root elements, wrap in a container
+        if content.count('<Event') > 1 and not content.strip().startswith('<?xml'):
+            # Multiple Event elements at root - wrap them
+            content = f'<?xml version="1.0" encoding="UTF-8"?>\n<Events>\n{content}\n</Events>'
+        elif not content.strip().startswith('<?xml'):
+            # Add XML declaration if missing
+            content = f'<?xml version="1.0" encoding="UTF-8"?>\n{content}'
+            
+        # Parse with SAX
+        handler = EventCollector('Event')
+        try:
+            xml.sax.parseString(content, handler)
+            
+            # Yield collected events
+            for event_xml in handler.events:
+                yield {'_raw': event_xml}
+                
+        except xml.sax.SAXParseException as e:
+            # If SAX parsing fails, try a simpler regex approach as fallback
+            import re
+            print(f"Warning: SAX parsing failed ({e}), using regex fallback")
+            
+            # Pattern to match complete Event elements
+            event_pattern = re.compile(
+                r'<Event[^>]*>.*?</Event>',
+                re.DOTALL
+            )
+            
+            events = event_pattern.findall(content)
+            for event_xml in events:
+                yield {'_raw': event_xml}
+
+
 class WindowsXMLStreamingConverter(StreamingConverter):
     """Streaming converter for Windows Event XML format"""
     
@@ -310,13 +421,18 @@ class StreamingConverterFactory:
     def get_converter(sourcetype: str, conversion_type: str = None) -> Optional[StreamingConverter]:
         """Get appropriate streaming converter based on sourcetype and conversion"""
         
-        # If conversion_type is 'none', return None to read as raw
+        # If conversion_type is 'none', return None to read as raw line-by-line
         if conversion_type == 'none':
             return None
         
-        # Windows Event Logs
-        if 'XmlWinEventLog' in sourcetype or conversion_type == 'xml_to_json':
-            return WindowsXMLStreamingConverter()
+        # XML sources (Windows Events, Linux Sysmon, or any XML)
+        if 'xml' in sourcetype.lower() or 'XmlWinEventLog' in sourcetype:
+            if conversion_type == 'xml_to_json':
+                # Explicit conversion to JSON (for compatibility)
+                return WindowsXMLStreamingConverter()
+            else:
+                # Default: preserve raw XML format while respecting event boundaries
+                return XMLRawStreamingConverter()
             
         # CrowdStrike (with enrichment)
         elif 'crowdstrike' in sourcetype.lower():
