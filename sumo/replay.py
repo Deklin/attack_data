@@ -1,0 +1,372 @@
+#!/usr/bin/env python3
+"""
+Replay Attack Data to Sumo Logic
+Handles Git LFS, format conversion, and batch sending
+"""
+
+import os
+import sys
+import json
+import yaml
+import time
+import argparse
+import subprocess
+import requests
+from pathlib import Path
+from typing import Dict, List, Generator, Optional
+from datetime import datetime
+
+# Import converters from same directory
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from converters import ConverterFactory
+from converters_streaming import StreamingConverterFactory
+
+
+class GitLFSHandler:
+    """Handle Git LFS files - detect pointers and download on-demand"""
+    
+    @staticmethod
+    def is_lfs_pointer(file_path: Path) -> bool:
+        """Check if file is a Git LFS pointer"""
+        try:
+            # LFS pointers are small (< 1KB) and start with specific header
+            if file_path.stat().st_size > 1024:
+                return False
+                
+            with open(file_path, 'rb') as f:
+                header = f.read(100)
+                return header.startswith(b'version https://git-lfs.github.com/spec/')
+        except Exception:
+            return False
+    
+    @staticmethod
+    def download_lfs_file(file_path: Path) -> bool:
+        """Download LFS file if it's a pointer"""
+        if not GitLFSHandler.is_lfs_pointer(file_path):
+            return False
+            
+        print(f"  📥 Downloading LFS file: {file_path.name}")
+        
+        # Use git lfs pull for specific file
+        result = subprocess.run(
+            ['git', 'lfs', 'pull', '--include', str(file_path)],
+            capture_output=True,
+            text=True,
+            cwd=file_path.parent.parent.parent  # Run from repo root
+        )
+        
+        if result.returncode != 0:
+            print(f"    ❌ Failed to download: {result.stderr}")
+            return False
+            
+        # Verify file is no longer a pointer
+        if GitLFSHandler.is_lfs_pointer(file_path):
+            print(f"    ⚠️  File still appears to be LFS pointer after download")
+            return False
+            
+        size_mb = file_path.stat().st_size / (1024 * 1024)
+        print(f"    ✓ Downloaded {size_mb:.2f} MB")
+        return True
+
+
+class SumoReplay:
+    """Replay Attack Data logs to Sumo Logic"""
+    
+    def __init__(self, config_file: str = 'sumo/config.yaml'):
+        """Initialize with configuration"""
+        self.config = self._load_config(config_file)
+        self.lfs_handler = GitLFSHandler()
+        self.stats = {
+            'files_processed': 0,
+            'events_sent': 0,
+            'events_failed': 0,
+            'bytes_sent': 0,
+            'start_time': time.time()
+        }
+        
+        # Build sourcetype to source mapping
+        self.sourcetype_map = self._build_sourcetype_map()
+        
+    def _load_config(self, config_file: str) -> Dict:
+        """Load configuration from config.yaml"""
+        if not Path(config_file).exists():
+            print(f"❌ Configuration file not found: {config_file}")
+            print("   Run 'python sumo/bootstrap.py' first to setup")
+            sys.exit(1)
+            
+        with open(config_file, 'r') as f:
+            return yaml.safe_load(f)
+            
+    def _build_sourcetype_map(self) -> Dict[str, Dict]:
+        """Build mapping of sourcetype to endpoint info"""
+        mapping = {}
+        
+        # Build from collector.sources in config
+        sources = self.config.get('sumologic', {}).get('collector', {}).get('sources', [])
+        for source in sources:
+            # Check if source has been bootstrapped
+            ingestion_url = source.get('ingestion_url')
+            if not ingestion_url:
+                print(f"  ⚠️  No ingestion URL for {source['name']} - run bootstrap first")
+                continue
+                
+            # Map each sourcetype to this source
+            for sourcetype in source.get('sourcetype_mappings', []):
+                mapping[sourcetype] = {
+                    'name': source['name'],
+                    'url': ingestion_url,
+                    'category': source.get('category'),
+                    'format': source.get('format'),
+                    'conversion': source.get('conversion'),
+                    'batch_size': source.get('batch_size', 1)
+                }
+                
+        return mapping
+        
+    def replay_dataset(self, yaml_file: str, dry_run: bool = False, limit: int = None):
+        """Replay all datasets from a YAML file"""
+        yaml_path = Path(yaml_file)
+        
+        if not yaml_path.exists():
+            print(f"❌ YAML file not found: {yaml_file}")
+            return
+            
+        print(f"\n📂 Processing: {yaml_path.name}")
+        print("=" * 60)
+        
+        # Load metadata
+        with open(yaml_path, 'r') as f:
+            metadata = yaml.safe_load(f)
+            
+        # Get dataset info
+        dataset_id = metadata.get('id', 'unknown')
+        mitre_techniques = metadata.get('mitre_technique', [])
+        
+        print(f"  ID: {dataset_id}")
+        print(f"  MITRE: {', '.join(mitre_techniques) if mitre_techniques else 'None'}")
+        print(f"  Datasets: {len(metadata.get('datasets', []))}")
+        print()
+        
+        # Process each dataset
+        for dataset in metadata.get('datasets', []):
+            self._process_dataset(dataset, metadata, yaml_path, dry_run, limit)
+            
+    def _process_dataset(self, dataset: Dict, metadata: Dict, yaml_path: Path, 
+                        dry_run: bool, limit: Optional[int]):
+        """Process a single dataset file"""
+        dataset_name = dataset.get('name', 'unknown')
+        sourcetype = dataset.get('sourcetype', '')
+        dataset_path = dataset.get('path', '')
+        
+        print(f"  📄 Dataset: {dataset_name}")
+        print(f"     Sourcetype: {sourcetype}")
+        
+        # Find HTTP source for this sourcetype
+        source_info = self.sourcetype_map.get(sourcetype)
+        if not source_info:
+            print(f"     ⚠️  No HTTP source configured for sourcetype: {sourcetype}")
+            return
+            
+        print(f"     Target: {source_info['name']}")
+        
+        # Resolve file path
+        file_path = self._resolve_path(dataset_path, yaml_path)
+        if not file_path or not file_path.exists():
+            print(f"     ❌ File not found: {dataset_path}")
+            return
+            
+        # Handle Git LFS
+        if self.lfs_handler.is_lfs_pointer(file_path):
+            if not self.lfs_handler.download_lfs_file(file_path):
+                print(f"     ❌ Failed to download LFS file")
+                return
+                
+        # Get file size
+        file_size = file_path.stat().st_size
+        print(f"     Size: {file_size / (1024*1024):.2f} MB")
+        
+        if dry_run:
+            print(f"     🔍 DRY RUN - would send to {source_info['name']}")
+            return
+            
+        # Process and send events
+        events_sent = self._send_file(
+            file_path, 
+            source_info, 
+            sourcetype,
+            metadata,
+            limit
+        )
+        
+        print(f"     ✓ Sent {events_sent} events")
+        self.stats['files_processed'] += 1
+        
+    def _resolve_path(self, path: str, yaml_path: Path) -> Optional[Path]:
+        """Resolve dataset path relative to project root"""
+        if path.startswith('/datasets/'):
+            # Absolute path from project root
+            # Find git root
+            git_root = yaml_path.parent
+            while not (git_root / '.git').exists() and git_root.parent != git_root:
+                git_root = git_root.parent
+                
+            if (git_root / '.git').exists():
+                return git_root / path.lstrip('/')
+        else:
+            # Relative to YAML file
+            return yaml_path.parent / path
+            
+        return None
+        
+    def _send_file(self, file_path: Path, source_info: Dict, sourcetype: str,
+                   metadata: Dict, limit: Optional[int]) -> int:
+        """Stream, convert, and send file to Sumo Logic"""
+        url = source_info['url']
+        batch_size = source_info.get('batch_size', 1)
+        conversion_type = source_info.get('conversion')
+        
+        events_sent = 0
+        errors = 0
+        total_batches = 0
+        
+        # Use streaming converter to process file in batches
+        print(f"     Streaming with batch size: {batch_size}")
+        
+        for batch in StreamingConverterFactory.convert_file(
+            str(file_path), 
+            sourcetype,
+            conversion_type,
+            batch_size
+        ):
+            total_batches += 1
+            
+            # Apply limit if specified
+            if limit and events_sent + len(batch) > limit:
+                batch = batch[:limit - events_sent]
+                print(f"     Limiting to {limit} events total")
+                
+            # Don't modify events - send them as-is like Splunk does
+            # Metadata is already in the YAML file if needed
+                
+            # Send to Sumo
+            if len(batch) == 1:
+                # Send single event as JSON
+                payload = json.dumps(batch[0])
+                content_type = 'application/json'
+            else:
+                # Send batch as newline-delimited JSON
+                payload = '\n'.join(json.dumps(event) for event in batch)
+                content_type = 'text/plain'
+                
+            try:
+                response = requests.post(
+                    url,
+                    data=payload.encode('utf-8'),
+                    headers={
+                        'Content-Type': content_type,
+                        'X-Sumo-Client': 'attack-data-replay'
+                    },
+                    timeout=30
+                )
+                
+                if response.status_code == 200:
+                    events_sent += len(batch)
+                    self.stats['events_sent'] += len(batch)
+                    self.stats['bytes_sent'] += len(payload)
+                    
+                    # Progress indicator for large files
+                    if total_batches % 10 == 0:
+                        print(f"       Sent {events_sent} events...")
+                else:
+                    errors += 1
+                    self.stats['events_failed'] += len(batch)
+                    if errors <= 3:  # Only show first few errors
+                        print(f"     ⚠️  HTTP {response.status_code}: {response.text[:100]}")
+                        
+            except Exception as e:
+                errors += 1
+                self.stats['events_failed'] += len(batch)
+                if errors <= 3:
+                    print(f"     ⚠️  Error sending: {e}")
+                    
+            # Rate limiting
+            if self.config.get('ingestion', {}).get('delay_between_batches'):
+                time.sleep(self.config['ingestion']['delay_between_batches'] / 1000)
+                
+            # Stop if we've hit the limit
+            if limit and events_sent >= limit:
+                break
+                
+        return events_sent
+        
+    def print_stats(self):
+        """Print replay statistics"""
+        duration = time.time() - self.stats['start_time']
+        
+        print("\n" + "=" * 60)
+        print("📊 Replay Statistics")
+        print("=" * 60)
+        print(f"  Files processed: {self.stats['files_processed']}")
+        print(f"  Events sent: {self.stats['events_sent']}")
+        print(f"  Events failed: {self.stats['events_failed']}")
+        print(f"  Data sent: {self.stats['bytes_sent'] / (1024*1024):.2f} MB")
+        print(f"  Duration: {duration:.2f} seconds")
+        if duration > 0:
+            print(f"  Rate: {self.stats['events_sent'] / duration:.1f} events/sec")
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description='Replay Attack Data logs to Sumo Logic'
+    )
+    parser.add_argument(
+        'yaml_files',
+        nargs='+',
+        help='YAML dataset files to replay'
+    )
+    parser.add_argument(
+        '-c', '--config',
+        default='sumo/config.yaml',
+        help='Configuration file (default: sumo/config.yaml)'
+    )
+    parser.add_argument(
+        '-d', '--dry-run',
+        action='store_true',
+        help='Show what would be sent without sending'
+    )
+    parser.add_argument(
+        '-l', '--limit',
+        type=int,
+        help='Limit number of events per file'
+    )
+    parser.add_argument(
+        '--lfs-pull',
+        action='store_true',
+        help='Pre-download all LFS files for specified datasets'
+    )
+    
+    args = parser.parse_args()
+    
+    # Pre-download LFS files if requested
+    if args.lfs_pull:
+        print("📥 Pre-downloading LFS files...")
+        for yaml_file in args.yaml_files:
+            dataset_dir = Path(yaml_file).parent
+            subprocess.run(
+                ['git', 'lfs', 'pull', '--include', f"{dataset_dir}/**"],
+                cwd=Path(yaml_file).parent.parent.parent
+            )
+            
+    # Initialize replay
+    replay = SumoReplay(args.config)
+    
+    # Process each YAML file
+    for yaml_file in args.yaml_files:
+        replay.replay_dataset(yaml_file, args.dry_run, args.limit)
+        
+    # Print statistics
+    replay.print_stats()
+
+
+if __name__ == '__main__':
+    main()

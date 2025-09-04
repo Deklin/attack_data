@@ -1,0 +1,170 @@
+# Sumo Logic Configuration Template for Attack Data Ingestion
+# This template provides a starting point for configuring Sumo Logic collectors and sources
+# Copy this file to config.yaml and customize for your environment
+
+sumologic:
+  # API credentials
+  # Get these from Sumo Logic: Administration > Security > Access Keys
+  access_id: YOUR_ACCESS_ID_HERE
+  access_key: YOUR_ACCESS_KEY_HERE
+  
+  # API base URL (varies by deployment region)
+  # US1: https://api.sumologic.com
+  # US2: https://api.us2.sumologic.com  
+  # EU: https://api.eu.sumologic.com
+  # AU: https://api.au.sumologic.com
+  # Staging: https://stag-api.sumologic.net
+  base_url: https://api.sumologic.com
+
+  # Collector configuration
+  collector:
+    name: Attack-Data-Collector
+    description: Collector for security attack data ingestion
+    category: security/attack_data
+    # id: will be auto-populated by bootstrap.py
+    
+    # HTTP Sources under this collector
+    # Each source maps to one or more Splunk sourcetypes
+    sources:
+      # Example: Windows Events Source
+      - name: Windows-Security-Events
+        description: Windows security and system event logs
+        category: security/attack_data/windows
+        
+        # Parser path for Sumo Logic (optional)
+        # Common parsers:
+        # - /Parsers/System/Microsoft/Windows-JSON
+        # - /Parsers/System/Microsoft/Sysmon-JSON
+        parser_path: /Parsers/System/Microsoft/Windows-JSON
+        
+        # Batch size for NDJSON format (1-1000)
+        batch_size: 100
+        
+        # Original data format
+        format: XML
+        
+        # Conversion needed (none, xml_to_json, etc.)
+        conversion: xml_to_json
+        
+        # Runtime fields (populated by bootstrap):
+        # source_id: <auto-populated>
+        # ingestion_url: <auto-populated>
+        
+        # Map Splunk sourcetypes to this Sumo source
+        sourcetype_mappings:
+          - XmlWinEventLog
+          - XmlWinEventLog:Security
+          - XmlWinEventLog:System
+          - XmlWinEventLog:Microsoft-Windows-Sysmon/Operational
+          - WinEventLog
+          - WinEventLog:Security
+          - WinEventLog:System
+      
+      # Example: CrowdStrike Falcon EDR
+      - name: CrowdStrike-EDR
+        description: CrowdStrike Falcon endpoint detection events
+        category: security/attack_data/edr/crowdstrike
+        parser_path: /Parsers/System/CrowdStrike/CrowdStrike Falcon Endpoint - JSON
+        batch_size: 100
+        format: JSON
+        conversion: none  # Already in JSON
+        sourcetype_mappings:
+          - crowdstrike:events:sensor
+          - crowdstrike:events:detect
+          - crowdstrike
+      
+      # Example: Network Traffic Logs
+      - name: Network-Traffic
+        description: Network traffic and firewall logs
+        category: security/attack_data/network
+        batch_size: 200
+        format: JSON
+        conversion: none
+        sourcetype_mappings:
+          - zeek:conn
+          - zeek:dns
+          - zeek:http
+          - paloalto:traffic
+          - cisco:asa
+      
+      # Example: Linux/Unix Logs
+      - name: Linux-Security
+        description: Linux security and system logs
+        category: security/attack_data/linux
+        batch_size: 100
+        format: TEXT
+        conversion: none
+        sourcetype_mappings:
+          - syslog
+          - linux_secure
+          - linux_audit
+          - linux_auditd
+      
+      # Add more sources as needed...
+
+# Format conversion configurations
+converters:
+  # XML to JSON converter for Windows Event Logs
+  xml_to_json:
+    description: Convert Windows Event XML to JSON format
+    input_format: xml
+    output_format: json
+    settings:
+      preserve_all_fields: true
+      flatten_event_data: true
+      extract_system_fields: true
+      normalize_timestamps: true
+  
+  # Add more converters as needed...
+  # csv_to_json:
+  #   description: Convert CSV logs to JSON
+  #   input_format: csv
+  #   output_format: json
+  #   settings:
+  #     has_header: true
+  #     delimiter: ","
+
+# Ingestion settings
+ingestion:
+  # Rate limiting (events per second)
+  rate_limit: 1000
+  
+  # Delay between batches (milliseconds)
+  delay_between_batches: 50
+
+  # Retry configuration
+  max_retries: 3
+  retry_delay: 1000  # milliseconds
+  exponential_backoff: true
+
+  # Error handling
+  continue_on_error: true
+  log_failed_events: true
+  failed_events_file: failed_events.log
+
+# Logging configuration
+logging:
+  level: INFO  # DEBUG, INFO, WARNING, ERROR
+  file: logs/attack_data_sumo.log
+  console: true
+
+# Cache configuration for Git LFS files
+cache:
+  enabled: true
+  directory: .lfs_cache
+  max_size_gb: 10
+
+# Test settings
+test:
+  # Dry run mode (don't actually send data)
+  dry_run: false
+  
+  # Limit events per file for testing
+  max_events_per_file: 1000
+  
+  # Sample rate (1.0 = 100%, 0.1 = 10%)
+  sample_rate: 1.0
+
+# Bootstrap metadata (auto-populated by bootstrap.py)
+# bootstrap:
+#   last_updated: <auto-populated>

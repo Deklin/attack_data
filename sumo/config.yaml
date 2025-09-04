@@ -1,0 +1,133 @@
+# Sumo Logic Configuration for Attack Data POC
+# Focus: Windows Events and CrowdStrike Falcon only
+
+sumologic:
+  # API credentials (using staging environment)
+  access_id: suLdAuPwkbc4p1
+  access_key: DS6v0UM3HnaA3CcEcVjQLwIfE81SAO1DnB11nXR8bHptcouvx4iDT7sSKcRX1FIu
+  base_url: https://stag-api.sumologic.net
+
+  # Collector configuration
+  collector:
+    name: Splunk-Attack-Data-POC
+    description: Collector for Splunk Attack Data
+    category: csiem/attack_data
+    id: 113314659  # Auto-populated by bootstrap
+
+    # HTTP Sources under this collector
+    sources:
+      # Windows Events Source
+      - name: Windows-Events
+        description: Windows Event Logs in JSON format
+        category: csiem/attack_data/windows
+        parser_path: /Parsers/System/Microsoft/Sysmon-JSON
+        batch_size: 50
+        format: XML
+        conversion: xml_to_json
+        # Runtime fields (populated by bootstrap):
+        source_id: 117668027
+        ingestion_url: https://stag-endpoint2-events.sumologic.net/receiver/v1/http/ZaVnC4dhaV3A_qmAQtpJpTHUmpxUX6todVJmJ4H2R2qcbpIe08uqmbSgNOLC6k9DFXIt4nQPpb1rb0aFLO9j1IJrVH2xUn4vDQZMhW7e5h7EP-2br-Ce9g==
+        # Splunk sourcetype mappings
+        sourcetype_mappings:
+          - XmlWinEventLog
+          - XmlWinEventLog:Microsoft-Windows-Sysmon/Operational
+          - XmlWinEventLog:Security
+          - XmlWinEventLog:System
+
+      # CrowdStrike Falcon Source
+      - name: CrowdStrike-Falcon
+        description: CrowdStrike Falcon sensor events in JSON format
+        category: csiem/attack_data/crowdstrike
+        parser_path: /Parsers/System/CrowdStrike/CrowdStrike Falcon Endpoint - JSON
+        batch_size: 50
+        format: JSON
+        conversion: none
+        # Runtime fields (populated by bootstrap):
+        source_id: 117668028
+        ingestion_url: https://stag-endpoint2-events.sumologic.net/receiver/v1/http/ZaVnC4dhaV1Ok5YF7tgsDCgYouo5681NjrQNtqejkzzFcN4R7z0u9lMYC2M3-CyoJ-1uSZArIMZ2eQAvWbK7G-Nlw3UBV_SmNCaHrR2Aq9At7_-AX-vruQ==
+        # Splunk sourcetype mappings
+        sourcetype_mappings:
+          - crowdstrike:events:sensor
+          - crowdstrike
+
+      # AWS CloudTrail Source
+      - name: AWS-CloudTrail
+        description: AWS CloudTrail audit logs in JSON format
+        category: csiem/attack_data/cloud/aws
+        parser_path: /Parsers/System/AWS/CloudTrail
+        batch_size: 100
+        format: JSON
+        conversion: none
+        # Runtime fields (populated by bootstrap):
+        source_id: 117668539
+        ingestion_url: https://stag-endpoint2-events.sumologic.net/receiver/v1/http/ZaVnC4dhaV1Pvc-Qmp7xdgm_EJJswJc-hV-qAIuTNgO2nJqNQ5T8UMZfwIUR4hKWH-b88UOFWKDukcAZ1UE7VH1xwx7ZpXlXTxbUNj09XA6f6lM_tk1F1Q==
+        # Splunk sourcetype mappings
+        sourcetype_mappings:
+          - aws:cloudtrail
+          - aws:cloudtrail:lake
+          - aws:cloudfront:accesslogs
+
+      # Okta Identity Source
+      - name: Okta-Events
+        description: Okta identity and access management logs in JSON format
+        category: csiem/attack_data/identity/okta
+        parser_path: /Parsers/System/Okta/Okta
+        batch_size: 100
+        format: JSON
+        conversion: none
+        # Runtime fields (populated by bootstrap):
+        source_id: 117669049
+        ingestion_url: https://stag-endpoint2-events.sumologic.net/receiver/v1/http/ZaVnC4dhaV1TYbfRUpadchv5Dp8aXH-5Qhq09y1SB0jMos1LIqAfcmN-lUHkHnElyGqANabrEq5fTO9Oqrv1ZB72OE-QAl0PiMkJHz6Fp6iYFMUWBrrd7w==
+        # Splunk sourcetype mappings
+        sourcetype_mappings:
+          - OktaIM2:log
+
+# Format conversion configurations
+converters:
+  xml_to_json:
+    description: Convert Windows Event XML to JSON
+    input_format: xml
+    output_format: json
+    settings:
+      preserve_all_fields: true
+      flatten_event_data: true
+      extract_system_fields: true
+      normalize_timestamps: true
+
+# Ingestion settings
+ingestion:
+  # Rate limiting
+  rate_limit: 500 # events per second
+  delay_between_batches: 100 # milliseconds
+
+  # Retry configuration
+  max_retries: 3
+  retry_delay: 1000 # milliseconds
+  exponential_backoff: true
+
+  # Error handling
+  continue_on_error: true
+  log_failed_events: true
+  failed_events_file: failed_events.log
+
+# Logging configuration
+logging:
+  level: INFO # DEBUG, INFO, WARNING, ERROR
+  file: logs/attack_data_sumo.log
+  console: true
+
+# Cache configuration for LFS files
+cache:
+  enabled: true
+  directory: .lfs_cache
+  max_size_gb: 10
+
+# Test settings
+test:
+  dry_run: false
+  max_events_per_file: 1000 # Limit for testing
+  sample_rate: 1.0 # Process all events (1.0 = 100%)
+
+# Bootstrap metadata (auto-populated by bootstrap.py)
+bootstrap:
+  last_updated: '2025-09-04T10:57:19.740394'
