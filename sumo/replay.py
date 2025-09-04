@@ -18,8 +18,8 @@ from datetime import datetime
 
 # Import converters from same directory
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from converters import ConverterFactory
-from converters_streaming import StreamingConverterFactory
+from converters import StreamingConverterFactory
+from timeshift import TimeShifter
 
 
 class GitLFSHandler:
@@ -87,6 +87,9 @@ class SumoReplay:
         # Build sourcetype to source mapping
         self.sourcetype_map = self._build_sourcetype_map()
         
+        # Initialize time shifter
+        self.time_shifter = TimeShifter(self.config.get('timeshift', {}))
+        
     def _load_config(self, config_file: str) -> Dict:
         """Load configuration from config.yaml"""
         if not Path(config_file).exists():
@@ -118,7 +121,8 @@ class SumoReplay:
                     'category': source.get('category'),
                     'format': source.get('format'),
                     'conversion': source.get('conversion'),
-                    'batch_size': source.get('batch_size', 1)
+                    'batch_size': source.get('batch_size', 1),
+                    'timeshift': source.get('timeshift')  # Include timeshift config
                 }
                 
         return mapping
@@ -229,6 +233,15 @@ class SumoReplay:
         errors = 0
         total_batches = 0
         
+        # Track time range
+        original_min_time = None
+        original_max_time = None
+        shifted_min_time = None
+        shifted_max_time = None
+        
+        # Generate a unique dataset ID for timeshift caching
+        dataset_id = f"{metadata.get('id', 'unknown')}_{file_path.name}"
+        
         # Use streaming converter to process file in batches
         print(f"     Streaming with batch size: {batch_size}")
         
@@ -245,8 +258,37 @@ class SumoReplay:
                 batch = batch[:limit - events_sent]
                 print(f"     Limiting to {limit} events total")
                 
-            # Don't modify events - send them as-is like Splunk does
-            # Metadata is already in the YAML file if needed
+            # Track original time range (before shift)
+            if source_info.get('timeshift') and self.time_shifter.enabled:
+                for idx, event in enumerate(batch):
+                    timestamp = self._extract_primary_timestamp(event, source_info)
+                    if timestamp:
+                        if original_min_time is None or timestamp < original_min_time:
+                            original_min_time = timestamp
+                        if original_max_time is None or timestamp > original_max_time:
+                            original_max_time = timestamp
+            
+            # Apply timeshift if enabled
+            if self.time_shifter.enabled and source_info.get('timeshift'):
+                for i, event in enumerate(batch):
+                    # Special handling for Windows converted events
+                    if conversion_type == 'xml_to_json':
+                        batch[i] = self.time_shifter.process_windows_xml_event(
+                            event, source_info, dataset_id
+                        )
+                    else:
+                        batch[i] = self.time_shifter.process_event(
+                            event, source_info, dataset_id
+                        )
+                
+                # Track shifted time range
+                for event in batch:
+                    timestamp = self._extract_primary_timestamp(event, source_info)
+                    if timestamp:
+                        if shifted_min_time is None or timestamp < shifted_min_time:
+                            shifted_min_time = timestamp
+                        if shifted_max_time is None or timestamp > shifted_max_time:
+                            shifted_max_time = timestamp
                 
             # Send to Sumo
             if len(batch) == 1:
@@ -297,7 +339,78 @@ class SumoReplay:
             if limit and events_sent >= limit:
                 break
                 
+        # Display time range summary if available  
+        if original_min_time and shifted_min_time:
+            print(f"     ⏰ Time range: {original_min_time.strftime('%Y-%m-%d %H:%M')} to {original_max_time.strftime('%Y-%m-%d %H:%M')}")
+            duration = (original_max_time - original_min_time).total_seconds()
+            if duration > 3600:
+                print(f"        Duration: {duration/3600:.1f} hours")
+            elif duration > 60:
+                print(f"        Duration: {duration/60:.1f} minutes")
+            else:
+                print(f"        Duration: {duration:.1f} seconds")
+            
+            print(f"        Shifted to: {shifted_min_time.strftime('%Y-%m-%d %H:%M')} to {shifted_max_time.strftime('%Y-%m-%d %H:%M')}")
+            shift_days = (shifted_min_time - original_min_time).days
+            if shift_days > 0:
+                print(f"        Shifted by: {shift_days} days into the future")
+        
         return events_sent
+        
+    def _extract_primary_timestamp(self, event: Dict, source_info: Dict):
+        """Extract the primary timestamp from an event for tracking"""
+        from datetime import datetime, timezone
+        
+        if not source_info.get('timeshift'):
+            return None
+            
+        # Get the first configured timestamp field
+        fields = source_info['timeshift'].get('fields', [])
+        if not fields:
+            return None
+            
+        first_field = fields[0]
+        path = first_field['path']
+        format_type = first_field.get('format', 'auto')
+        
+        # Get the value
+        value = self._get_nested_value(event, path)
+        if value is None:
+            return None
+            
+        # Parse it
+        try:
+            if format_type == 'epoch_ms':
+                return datetime.fromtimestamp(int(value)/1000, tz=timezone.utc)
+            elif format_type == 'epoch_s':
+                return datetime.fromtimestamp(int(value), tz=timezone.utc)
+            elif format_type == 'epoch_float':
+                return datetime.fromtimestamp(float(value), tz=timezone.utc)
+            elif format_type == 'auto' or 'ISO' in format_type:
+                from dateutil import parser
+                dt = parser.parse(value)
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                return dt
+            elif format_type.startswith('%'):
+                dt = datetime.strptime(value, format_type)
+                return dt.replace(tzinfo=timezone.utc)
+        except Exception as e:
+            return None
+            
+    def _get_nested_value(self, data: Dict, path: str):
+        """Get value from nested path in dict"""
+        if not isinstance(data, dict):
+            return None
+            
+        parts = path.split('.')
+        current = data
+        for part in parts:
+            if isinstance(current, dict) and part in current:
+                current = current[part]
+            else:
+                return None
+        return current
         
     def print_stats(self):
         """Print replay statistics"""
@@ -344,6 +457,11 @@ def main():
         action='store_true',
         help='Pre-download all LFS files for specified datasets'
     )
+    parser.add_argument(
+        '--no-timeshift',
+        action='store_true',
+        help='Disable timestamp shifting (use original timestamps)'
+    )
     
     args = parser.parse_args()
     
@@ -359,6 +477,13 @@ def main():
             
     # Initialize replay
     replay = SumoReplay(args.config)
+    
+    # Override timeshift if --no-timeshift flag is set
+    if args.no_timeshift:
+        replay.time_shifter.enabled = False
+        print("⏰ Timeshifting disabled - using original timestamps")
+    elif replay.time_shifter.enabled:
+        print(f"⏰ Timeshifting enabled - shifting to {replay.time_shifter.target}")
     
     # Process each YAML file
     for yaml_file in args.yaml_files:

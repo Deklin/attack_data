@@ -1,6 +1,13 @@
 # Sumo Logic Configuration for Attack Data POC
 # Focus: Windows Events and CrowdStrike Falcon only
 
+# Global timeshift configuration
+timeshift:
+  enabled: true  # Enable timestamp shifting
+  mode: relative  # 'relative' preserves time gaps, 'absolute' sets all to target
+  target: now  # 'now' or ISO date like '2024-12-25T10:00:00'
+  cache_shifts: true  # Cache shift delta per dataset for consistency
+
 sumologic:
   # API credentials (using staging environment)
   access_id: suLdAuPwkbc4p1
@@ -33,6 +40,15 @@ sumologic:
           - XmlWinEventLog:Microsoft-Windows-Sysmon/Operational
           - XmlWinEventLog:Security
           - XmlWinEventLog:System
+        # Timeshift configuration for Windows events
+        timeshift:
+          fields:
+            - path: "TimeCreated"  # System timestamp from XML
+              format: "auto"  # Auto-detect ISO8601 variant
+            - path: "EventData.UtcTime"  # Sysmon event time
+              format: "%Y-%m-%d %H:%M:%S.%f"
+            - path: "EventData.CreationUtcTime"  # File creation times
+              format: "%Y-%m-%d %H:%M:%S.%f"
 
       # CrowdStrike Falcon Source
       - name: CrowdStrike-Falcon
@@ -49,6 +65,13 @@ sumologic:
         sourcetype_mappings:
           - crowdstrike:events:sensor
           - crowdstrike
+        # Timeshift configuration for CrowdStrike events
+        timeshift:
+          fields:
+            - path: "timestamp"  # Main event timestamp (milliseconds since epoch)
+              format: "epoch_ms"
+            - path: "ContextTimeStamp"  # Context timestamp (seconds.fractional)
+              format: "epoch_float"
 
       # AWS CloudTrail Source
       - name: AWS-CloudTrail
@@ -66,6 +89,17 @@ sumologic:
           - aws:cloudtrail
           - aws:cloudtrail:lake
           - aws:cloudfront:accesslogs
+        # Timeshift configuration for AWS CloudTrail events
+        timeshift:
+          fields:
+            - path: "eventTime"  # Main event timestamp
+              format: "auto"  # ISO8601 format
+            - path: "userIdentity.sessionContext.attributes.creationDate"  # Session creation
+              format: "auto"
+            - path: "responseElements.createdDate"  # For create operations
+              format: "auto"
+            - path: "requestParameters.createdDate"  # Request parameters
+              format: "auto"
 
       # Okta Identity Source
       - name: Okta-Events
@@ -81,6 +115,11 @@ sumologic:
         # Splunk sourcetype mappings
         sourcetype_mappings:
           - OktaIM2:log
+        # Timeshift configuration for Okta events
+        timeshift:
+          fields:
+            - path: "published"  # Main event timestamp
+              format: "auto"  # ISO8601 with milliseconds
 
 # Format conversion configurations
 converters:

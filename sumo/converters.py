@@ -1,280 +1,276 @@
 #!/usr/bin/env python3
 """
-Format converters for Attack Data to Sumo Logic
-Handles Windows XML events and CrowdStrike JSON
+Streaming converters for Attack Data formats
+Memory-efficient processing for large log files
 """
 
 import json
-import re
-from typing import Dict, List, Any, Optional, Generator
-from datetime import datetime
 import xml.etree.ElementTree as ET
+from typing import Dict, Generator, Optional, Any, Iterator, IO
+from abc import ABC, abstractmethod
+from datetime import datetime
+import io
+import re
 
 
-class FormatConverter:
-    """Base converter class with common utilities"""
+class StreamingConverter(ABC):
+    """Base class for streaming converters that process events one at a time"""
     
-    @staticmethod
-    def ensure_json_serializable(obj: Any) -> Any:
+    @abstractmethod
+    def convert_stream(self, file_handle: IO) -> Iterator[Dict]:
+        """Convert a file stream to JSON events
+        
+        Args:
+            file_handle: Open file handle to read from
+            
+        Yields:
+            Dict: Parsed JSON events one at a time
+        """
+        pass
+        
+    def ensure_json_serializable(self, obj: Any) -> Any:
         """Ensure object is JSON serializable"""
-        if isinstance(obj, datetime):
-            return obj.isoformat()
-        elif isinstance(obj, bytes):
-            return obj.decode('utf-8', errors='ignore')
-        elif isinstance(obj, dict):
-            return {k: FormatConverter.ensure_json_serializable(v) for k, v in obj.items()}
-        elif isinstance(obj, list):
-            return [FormatConverter.ensure_json_serializable(item) for item in obj]
-        return obj
-
-
-class WindowsXMLConverter(FormatConverter):
-    """Convert Windows Event XML to JSON for Sumo Logic"""
-    
-    def convert(self, content: str) -> Generator[Dict, None, None]:
-        """
-        Convert Windows XML events to JSON
-        Handles both single events and multiple events in a file
-        """
-        # Handle multiple events - split on </Event>
-        events = []
-        
-        # Clean up content
-        content = content.strip()
-        
-        # Check if this is a single event or multiple
-        if content.startswith('<Event'):
-            # XML format - parse as Windows Event XML
-            yield from self._parse_xml_events(content)
+        if isinstance(obj, dict):
+            return {k: self.ensure_json_serializable(v) for k, v in obj.items()}
+        elif isinstance(obj, (list, tuple)):
+            return [self.ensure_json_serializable(v) for v in obj]
+        elif isinstance(obj, (str, int, float, bool, type(None))):
+            return obj
         else:
-            # Might be text format Windows events
-            yield from self._parse_text_events(content)
-            
-    def _parse_xml_events(self, content: str) -> Generator[Dict, None, None]:
-        """Parse XML formatted Windows events"""
-        # Split on </Event> to handle multiple events
-        event_chunks = content.split('</Event>')
+            return str(obj)
+
+
+class WindowsXMLStreamingConverter(StreamingConverter):
+    """Streaming converter for Windows Event XML format"""
+    
+    def __init__(self):
+        self.ns = {'evt': 'http://schemas.microsoft.com/win/2004/08/events/event'}
+        self.event_count = 0
         
-        for chunk in event_chunks:
-            if '<Event' not in chunk:
-                continue
+    def convert_stream(self, file_handle: IO) -> Iterator[Dict]:
+        """Stream convert Windows Event XML to JSON
+        
+        Handles both multi-line and single-line concatenated XML events.
+        Uses a character buffer to handle events split across reads.
+        """
+        buffer = ""
+        chunk_size = 65536  # 64KB chunks
+        
+        while True:
+            chunk = file_handle.read(chunk_size)
+            if not chunk:
+                # Process any remaining buffer
+                if buffer and '<Event' in buffer and '</Event>' in buffer:
+                    event = self._parse_single_event(buffer)
+                    if event:
+                        self.event_count += 1
+                        yield event
+                break
                 
-            # Add closing tag back
-            event_xml = chunk + '</Event>'
+            buffer += chunk
             
-            try:
-                # Parse XML
-                root = ET.fromstring(event_xml)
-                
-                # Extract System fields
-                event = self._extract_system_fields(root)
-                
-                # Extract EventData fields
-                event_data = self._extract_event_data(root)
-                event.update(event_data)
-                
-                # Extract UserData if present
-                user_data = self._extract_user_data(root)
-                if user_data:
-                    event['UserData'] = user_data
+            # Process complete events in buffer
+            while '<Event' in buffer and '</Event>' in buffer:
+                # Find the end of the first complete event
+                start = buffer.find('<Event')
+                if start == -1:
+                    break
                     
-                # Ensure all fields are JSON serializable
-                event = self.ensure_json_serializable(event)
+                end = buffer.find('</Event>', start)
+                if end == -1:
+                    break
+                    
+                # Extract the complete event (including closing tag)
+                event_xml = buffer[start:end + 8]  # 8 = len('</Event>')
                 
-                yield event
+                # Parse and yield the event
+                event = self._parse_single_event(event_xml)
+                if event:
+                    self.event_count += 1
+                    yield event
                 
-            except ET.ParseError as e:
-                # If XML parsing fails, try to extract what we can
-                print(f"Warning: Failed to parse XML event: {e}")
-                yield self._fallback_parse(event_xml)
-                
-    def _extract_system_fields(self, root: ET.Element) -> Dict:
-        """Extract System fields from Windows Event XML"""
-        # Define namespace
-        ns = {'evt': 'http://schemas.microsoft.com/win/2004/08/events/event'}
-        
-        # Try with namespace first, then without
-        system = root.find('.//evt:System', ns)
-        if system is None:
-            system = root.find('.//System')
+                # Remove the processed event from buffer
+                buffer = buffer[end + 8:]
+                    
+    def _parse_single_event(self, event_xml: str) -> Optional[Dict]:
+        """Parse a single Windows Event XML"""
+        try:
+            root = ET.fromstring(event_xml)
             
+            # Extract System fields
+            event = self._extract_system_fields(root)
+            
+            # Extract EventData fields
+            event_data = self._extract_event_data(root)
+            if event_data:
+                event['EventData'] = event_data
+            
+            # Extract UserData if present
+            user_data = self._extract_user_data(root)
+            if user_data:
+                event['UserData'] = user_data
+                
+            # Don't add metadata - send events as-is like Splunk does
+            return self.ensure_json_serializable(event)
+            
+        except ET.ParseError as e:
+            print(f"Warning: Failed to parse event #{self.event_count + 1}: {e}")
+            return None
+            
+    def _extract_system_fields(self, root: ET.Element) -> Dict:
+        """Extract System fields from Windows Event"""
+        # Find System element (it's a direct child of Event)
+        system = None
+        for child in root:
+            if 'System' in child.tag:
+                system = child
+                break
+                
         if system is None:
             return {}
             
-        event = {}
+        fields = {}
         
-        # Provider - check both with and without namespace
-        provider = system.find('./evt:Provider', ns) if system is not None else None
+        # Provider
+        provider = system.find('evt:Provider', self.ns)
         if provider is None:
-            provider = system.find('./Provider')
+            provider = system.find('{http://schemas.microsoft.com/win/2004/08/events/event}Provider')
         if provider is not None:
-            event['Provider'] = provider.get('Name', '')
-            event['ProviderGuid'] = provider.get('Guid', '')
+            fields['Provider'] = {
+                'Name': provider.get('Name', ''),
+                'Guid': provider.get('Guid', '')
+            }
             
         # EventID
-        event_id = system.find('./evt:EventID', ns) if system is not None else None
+        event_id = system.find('evt:EventID', self.ns)
         if event_id is None:
-            event_id = system.find('./EventID')
+            event_id = system.find('{http://schemas.microsoft.com/win/2004/08/events/event}EventID')
         if event_id is not None and event_id.text:
-            event['EventID'] = event_id.text
+            fields['EventID'] = event_id.text
             
-        # Version, Level, Task, Opcode, Keywords, Channel, Computer
-        for field in ['Version', 'Level', 'Task', 'Opcode', 'Keywords', 'Channel', 'Computer']:
-            elem = system.find(f'./evt:{field}', ns) if system is not None else None
+        # Level, Task, Opcode, Keywords, Channel, Computer
+        for field in ['Level', 'Task', 'Opcode', 'Keywords', 'Channel', 'Computer']:
+            elem = system.find(f'evt:{field}', self.ns)
             if elem is None:
-                elem = system.find(f'./{field}')
+                elem = system.find(f'{{http://schemas.microsoft.com/win/2004/08/events/event}}{field}')
             if elem is not None and elem.text:
-                event[field] = elem.text
+                fields[field] = elem.text
                 
         # TimeCreated
-        time_created = system.find('./evt:TimeCreated', ns) if system is not None else None
+        time_created = system.find('evt:TimeCreated', self.ns)
         if time_created is None:
-            time_created = system.find('./TimeCreated')
+            time_created = system.find('{http://schemas.microsoft.com/win/2004/08/events/event}TimeCreated')
         if time_created is not None:
-            event['TimeCreated'] = time_created.get('SystemTime', '')
+            fields['TimeCreated'] = time_created.get('SystemTime', '')
             
         # EventRecordID
-        record_id = system.find('./evt:EventRecordID', ns) if system is not None else None
+        record_id = system.find('evt:EventRecordID', self.ns)
         if record_id is None:
-            record_id = system.find('./EventRecordID')
+            record_id = system.find('{http://schemas.microsoft.com/win/2004/08/events/event}EventRecordID')
         if record_id is not None and record_id.text:
-            event['EventRecordID'] = record_id.text
+            fields['EventRecordID'] = record_id.text
             
         # Execution
-        execution = system.find('./evt:Execution', ns) if system is not None else None
-        if execution is None:
-            execution = system.find('./Execution')
+        execution = system.find('.//evt:Execution', self.ns) or system.find('.//Execution')
         if execution is not None:
-            event['ProcessID'] = execution.get('ProcessID', '')
-            event['ThreadID'] = execution.get('ThreadID', '')
+            fields['Execution'] = {
+                'ProcessID': execution.get('ProcessID', ''),
+                'ThreadID': execution.get('ThreadID', '')
+            }
             
-        # Security
-        security = system.find('./evt:Security', ns) if system is not None else None
-        if security is None:
-            security = system.find('./Security')
-        if security is not None:
-            user_id = security.get('UserID')
-            if user_id:
-                event['UserID'] = user_id
-                
-        return event
+        return fields
         
     def _extract_event_data(self, root: ET.Element) -> Dict:
-        """Extract EventData fields from Windows Event XML"""
-        # Define namespace
-        ns = {'evt': 'http://schemas.microsoft.com/win/2004/08/events/event'}
-        
-        # Try with namespace first, then without
-        event_data = root.find('.//evt:EventData', ns)
-        if event_data is None:
-            event_data = root.find('.//EventData')
-            
-        if event_data is None:
+        """Extract EventData fields from Windows Event"""
+        # Find EventData element (it's a direct child of Event)
+        event_data_elem = None
+        for child in root:
+            if 'EventData' in child.tag:
+                event_data_elem = child
+                break
+                
+        if event_data_elem is None:
             return {}
             
-        data = {}
+        event_data = {}
         
-        # Extract named Data elements
-        data_elements = event_data.findall('./evt:Data', ns)
-        if not data_elements:
-            data_elements = event_data.findall('./Data')
-            
-        for data_elem in data_elements:
-            name = data_elem.get('Name')
-            value = data_elem.text
-            if name:
-                data[name] = value if value else ''
+        # Handle Data elements with Name attribute
+        for data in event_data_elem:
+            if 'Data' in data.tag:
+                name = data.get('Name')
+                value = data.text
+                if name:
+                    event_data[name] = value if value else ''
                 
-        # Extract unnamed Data elements (use index)
-        unnamed_data = []
-        for data_elem in data_elements:
-            if not data_elem.get('Name'):
-                unnamed_data.append(data_elem.text if data_elem.text else '')
-                
-        if unnamed_data:
-            data['Data'] = unnamed_data
-            
-        return data
+        return event_data
         
     def _extract_user_data(self, root: ET.Element) -> Optional[Dict]:
         """Extract UserData fields if present"""
-        user_data = root.find('.//UserData')
-        if user_data is None:
+        user_data_elem = root.find('.//evt:UserData', self.ns) or root.find('.//UserData')
+        if user_data_elem is None:
             return None
             
-        # Convert UserData XML to dict
+        # Convert UserData subtree to dict
+        return self._element_to_dict(user_data_elem)
+        
+    def _element_to_dict(self, elem: ET.Element) -> Dict:
+        """Convert XML element tree to dictionary"""
         result = {}
-        for child in user_data:
-            tag = child.tag.split('}')[-1] if '}' in child.tag else child.tag
-            if child.text:
-                result[tag] = child.text
-            elif len(child) > 0:
-                # Has sub-elements
-                result[tag] = {
-                    sub.tag.split('}')[-1] if '}' in sub.tag else sub.tag: sub.text
-                    for sub in child if sub.text
-                }
+        
+        # Add attributes
+        if elem.attrib:
+            result.update(elem.attrib)
+            
+        # Add text content
+        if elem.text and elem.text.strip():
+            if len(elem) == 0:  # No children
+                return elem.text.strip()
+            else:
+                result['_text'] = elem.text.strip()
+                
+        # Add children
+        for child in elem:
+            child_data = self._element_to_dict(child)
+            child_tag = child.tag.split('}')[-1] if '}' in child.tag else child.tag
+            
+            if child_tag in result:
+                # Convert to list if multiple elements with same tag
+                if not isinstance(result[child_tag], list):
+                    result[child_tag] = [result[child_tag]]
+                result[child_tag].append(child_data)
+            else:
+                result[child_tag] = child_data
                 
         return result if result else None
-        
-    def _parse_text_events(self, content: str) -> Generator[Dict, None, None]:
-        """Parse text format Windows events (key=value pairs)"""
-        events = []
-        current_event = {}
-        
-        for line in content.split('\n'):
+
+
+class JSONStreamingConverter(StreamingConverter):
+    """Streaming converter for JSON/NDJSON format"""
+    
+    def convert_stream(self, file_handle: IO) -> Iterator[Dict]:
+        """Stream JSON events from file"""
+        for line_num, line in enumerate(file_handle, 1):
             line = line.strip()
-            
             if not line:
-                if current_event:
-                    yield self.ensure_json_serializable(current_event)
-                    current_event = {}
                 continue
                 
-            # Parse key=value pairs
-            if '=' in line:
-                key, value = line.split('=', 1)
-                current_event[key.strip()] = value.strip()
-            elif line.startswith('LogName='):
-                # Start of new event
-                if current_event:
-                    yield self.ensure_json_serializable(current_event)
-                current_event = {'LogName': line.split('=', 1)[1].strip()}
+            try:
+                # Parse JSON and pass through as-is
+                event = json.loads(line)
+                yield event
                 
-        # Don't forget last event
-        if current_event:
-            yield self.ensure_json_serializable(current_event)
-            
-    def _fallback_parse(self, content: str) -> Dict:
-        """Fallback parser for malformed events"""
-        event = {'_raw': content}
-        
-        # Try to extract basic fields with regex
-        patterns = {
-            'EventID': r'<EventID[^>]*>(\d+)</EventID>',
-            'Computer': r'<Computer>([^<]+)</Computer>',
-            'TimeCreated': r'SystemTime=["\']([^"\']+)["\']',
-            'Provider': r'Provider Name=["\']([^"\']+)["\']'
-        }
-        
-        for field, pattern in patterns.items():
-            match = re.search(pattern, content)
-            if match:
-                event[field] = match.group(1)
-                
-        return event
+            except json.JSONDecodeError as e:
+                print(f"Warning: Failed to parse JSON at line {line_num}: {e}")
+                # Skip malformed JSON lines
+                continue
 
 
-class CrowdStrikeConverter(FormatConverter):
-    """Convert CrowdStrike events for Sumo Logic"""
+class CrowdStrikeStreamingConverter(StreamingConverter):
+    """Streaming converter for CrowdStrike Falcon events"""
     
-    def convert(self, content: str) -> Generator[Dict, None, None]:
-        """
-        Convert CrowdStrike events to Sumo-friendly JSON
-        CrowdStrike logs are already JSON, but we may need to clean/enrich them
-        """
-        # Process line by line (NDJSON format)
-        for line in content.split('\n'):
+    def convert_stream(self, file_handle: IO) -> Iterator[Dict]:
+        """Stream CrowdStrike events from file"""
+        for line_num, line in enumerate(file_handle, 1):
             line = line.strip()
             if not line:
                 continue
@@ -283,136 +279,111 @@ class CrowdStrikeConverter(FormatConverter):
                 # Parse JSON
                 event = json.loads(line)
                 
-                # Enrich with additional fields
-                event = self._enrich_event(event)
+                # Enrich with CrowdStrike specific fields
+                if 'metadata' not in event:
+                    event['metadata'] = {}
+                    
+                event['metadata'].update({
+                    'vendor': 'CrowdStrike',
+                    'product': 'Falcon',
+                    'event_platform': event.get('event_platform', 'unknown'),
+                    'event_simpleName': event.get('event_simpleName', 'unknown')
+                })
                 
-                # Ensure JSON serializable
-                event = self.ensure_json_serializable(event)
-                
+                # Normalize timestamp
+                if 'timestamp' in event:
+                    event['_time'] = event['timestamp']
+                elif 'ProcessStartTime' in event:
+                    event['_time'] = event['ProcessStartTime']
+                    
                 yield event
                 
-            except json.JSONDecodeError as e:
-                # If JSON parsing fails, wrap as raw
-                print(f"Warning: Failed to parse CrowdStrike JSON: {e}")
-                yield {'_raw': line, '_parse_error': str(e)}
-                
-    def _enrich_event(self, event: Dict) -> Dict:
-        """Enrich CrowdStrike event with additional fields"""
-        # Add vendor identification
-        event['_vendor'] = 'crowdstrike'
-        event['_product'] = 'falcon'
-        
-        # Normalize timestamp if present
-        if 'timestamp' in event:
-            # CrowdStrike timestamp is in milliseconds
-            try:
-                ts_ms = int(event['timestamp'])
-                event['_time'] = datetime.fromtimestamp(ts_ms / 1000).isoformat()
-            except (ValueError, TypeError):
-                pass
-                
-        # Extract key fields for easier searching
-        if 'event_simpleName' in event:
-            event['_eventType'] = event['event_simpleName']
-            
-        if 'CommandLine' in event:
-            event['_commandLine'] = event['CommandLine']
-            
-        if 'ImageFileName' in event:
-            event['_process'] = event['ImageFileName'].split('\\')[-1] if '\\' in event['ImageFileName'] else event['ImageFileName']
-            
-        # Add MITRE ATT&CK tags if present
-        if 'Tags' in event:
-            event['_tags'] = event['Tags'].split(', ') if isinstance(event['Tags'], str) else event['Tags']
-            
-        return event
+            except json.JSONDecodeError:
+                # Not JSON, yield as raw
+                yield {'_raw': line, '_line_number': line_num}
 
 
-class ConverterFactory:
-    """Factory to get appropriate converter based on sourcetype"""
+class StreamingConverterFactory:
+    """Factory for creating appropriate streaming converters"""
     
-    CONVERTERS = {
-        'xml_to_json': WindowsXMLConverter,
-        'none': None  # No conversion needed
-    }
-    
-    SOURCETYPE_MAPPING = {
-        # Windows sourcetypes
-        'XmlWinEventLog': 'xml_to_json',
-        'XmlWinEventLog:Microsoft-Windows-Sysmon/Operational': 'xml_to_json',
-        'XmlWinEventLog:Security': 'xml_to_json',
-        'XmlWinEventLog:System': 'xml_to_json',
+    @staticmethod
+    def get_converter(sourcetype: str, conversion_type: str = None) -> Optional[StreamingConverter]:
+        """Get appropriate streaming converter based on sourcetype and conversion"""
         
-        # CrowdStrike sourcetypes (already JSON)
-        'crowdstrike:events:sensor': 'none',
-        'crowdstrike': 'none'
-    }
-    
-    @classmethod
-    def get_converter(cls, sourcetype: str = None, conversion_type: str = None) -> Optional[FormatConverter]:
-        """Get appropriate converter for sourcetype or conversion type"""
-        # Try direct conversion type first
-        if conversion_type:
-            converter_class = cls.CONVERTERS.get(conversion_type)
-            if converter_class:
-                return converter_class()
-            elif conversion_type == 'none':
-                return None
-                
-        # Fall back to sourcetype mapping
-        if sourcetype:
-            conversion = cls.SOURCETYPE_MAPPING.get(sourcetype)
-            if conversion:
-                converter_class = cls.CONVERTERS.get(conversion)
-                if converter_class:
-                    return converter_class()
-                    
-        # For CrowdStrike, use the CrowdStrike converter
-        if sourcetype and 'crowdstrike' in sourcetype.lower():
-            return CrowdStrikeConverter()
+        # Windows Event Logs
+        if 'XmlWinEventLog' in sourcetype or conversion_type == 'xml_to_json':
+            return WindowsXMLStreamingConverter()
+            
+        # CrowdStrike (with enrichment)
+        elif 'crowdstrike' in sourcetype.lower():
+            return CrowdStrikeStreamingConverter()
+            
+        # AWS CloudTrail and other JSON formats (pass through as-is)
+        elif 'aws:' in sourcetype or 'json' in sourcetype.lower() or sourcetype.endswith('.json'):
+            return JSONStreamingConverter()
             
         return None
         
-    @classmethod
-    def needs_conversion(cls, sourcetype: str) -> bool:
-        """Check if sourcetype needs conversion"""
-        return sourcetype in cls.SOURCETYPE_MAPPING and cls.SOURCETYPE_MAPPING[sourcetype] != 'none'
+    @staticmethod
+    def convert_file(file_path: str, sourcetype: str, conversion_type: str = None,
+                     batch_size: int = 100) -> Generator[list, None, None]:
+        """Convert a file in batches for efficient network transmission
+        
+        Args:
+            file_path: Path to file to convert
+            sourcetype: Splunk sourcetype
+            conversion_type: Optional conversion type override
+            batch_size: Number of events to yield at once
+            
+        Yields:
+            List of converted events (batch_size or less)
+        """
+        converter = StreamingConverterFactory.get_converter(sourcetype, conversion_type)
+        
+        if not converter:
+            # No converter, read as raw text
+            with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
+                batch = []
+                for line in f:
+                    batch.append({'_raw': line.strip()})
+                    if len(batch) >= batch_size:
+                        yield batch
+                        batch = []
+                if batch:
+                    yield batch
+        else:
+            # Use streaming converter
+            with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
+                batch = []
+                for event in converter.convert_stream(f):
+                    batch.append(event)
+                    if len(batch) >= batch_size:
+                        yield batch
+                        batch = []
+                if batch:
+                    yield batch
 
 
-# Test converters if run directly
+# Example usage
 if __name__ == '__main__':
     import sys
     
     if len(sys.argv) < 2:
-        print("Usage: python converters.py <log_file> [sourcetype]")
+        print("Usage: python converters_streaming.py <file_path> [sourcetype]")
         sys.exit(1)
         
-    log_file = sys.argv[1]
-    sourcetype = sys.argv[2] if len(sys.argv) > 2 else None
+    file_path = sys.argv[1]
+    sourcetype = sys.argv[2] if len(sys.argv) > 2 else 'unknown'
     
-    # Read file
-    with open(log_file, 'r', encoding='utf-8', errors='ignore') as f:
-        content = f.read()
+    print(f"Processing {file_path} as {sourcetype}...")
+    
+    total_events = 0
+    for batch in StreamingConverterFactory.convert_file(file_path, sourcetype, batch_size=10):
+        total_events += len(batch)
+        print(f"  Batch of {len(batch)} events (total: {total_events})")
         
-    # Guess sourcetype from content if not provided
-    if not sourcetype:
-        if '<Event' in content[:1000]:
-            sourcetype = 'XmlWinEventLog'
-        elif 'event_simpleName' in content[:1000]:
-            sourcetype = 'crowdstrike:events:sensor'
+        # Show first event of first batch as example
+        if total_events == len(batch):
+            print(f"  Example event: {json.dumps(batch[0], indent=2)[:500]}...")
             
-    print(f"Testing converter for sourcetype: {sourcetype}")
-    
-    # Get converter
-    converter = ConverterFactory.get_converter(sourcetype)
-    if converter:
-        print(f"Using converter: {converter.__class__.__name__}")
-        events = list(converter.convert(content))
-        print(f"Converted {len(events)} events")
-        
-        # Show first event
-        if events:
-            print("\nFirst event:")
-            print(json.dumps(events[0], indent=2)[:1000])
-    else:
-        print("No conversion needed or no converter found")
+    print(f"\nTotal events processed: {total_events}")
