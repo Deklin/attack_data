@@ -1,0 +1,239 @@
+# Ransomware Campaign - Simulates typical ransomware attack chain
+# Based on real-world tactics from groups like Conti, REvil, and BlackMatter
+
+campaign:
+  name: "Ransomware Attack - Cloud to On-Premises"
+  id: "ransomware-001"
+  description: "Simulates modern ransomware attack leveraging cloud services for initial access"
+  author: "Security Research Team"
+  mitre_group: "Multiple"  # Conti, REvil tactics
+  
+  timeline:
+    start_time: "relative"  # Start now
+    time_compression: 0.1   # Speed up 10x (6 hour campaign in 36 minutes)
+    preserve_gaps: true
+    
+  # Entity normalization for consistent storytelling
+  entities:
+    victim_org:
+      original: ["attackrange.local", "win-dc-", "ar-win"]
+      replacement: "acmecorp.local"
+      
+    attacker_ip:
+      original: ["10.0.1.5", "192.168.1.100", "172.16."]
+      replacement: "45.142.214.99"  # Known ransomware C2
+      
+    victim_user:
+      original: ["Administrator", "admin"]
+      replacement: "sarah.jones"
+      
+    compromised_account:
+      original: ["user1", "test.user"]
+      replacement: "robert.smith"
+      
+    aws_account:
+      original: ["111111111111", "123456789012"]
+      replacement: "294857362910"
+      
+  stages:
+    # Day 1: Initial Access via Cloud
+    - name: "Initial Cloud Compromise"
+      description: "Compromise cloud credentials via exposed keys"
+      start_offset: 0
+      techniques:
+        - technique_id: "T1078"
+          dataset: "datasets/attack_techniques/T1078/aws_createaccesskey/aws_createaccesskey.yml"
+          events_limit: 10
+          entity_mappings:
+            event_name: "CreateAccessKey"
+            
+    # Hour 2: Establish Persistence
+    - name: "Cloud Persistence"
+      description: "Create backdoor accounts in cloud services"
+      start_offset: 120
+      techniques:
+        - technique_id: "T1098"
+          dataset: "datasets/attack_techniques/T1098/o365_add_app_registration_owner/o365_add_app_registration_owner.yml"
+          events_limit: 2
+          
+        - technique_id: "T1078.004"
+          dataset: "datasets/attack_techniques/T1078.004/azuread/azuread.yml"
+          events_limit: 5
+          
+    # Hour 4: Pivot to On-Premises
+    - name: "Federation Attack"
+      description: "Use cloud access to pivot to on-premises AD"
+      start_offset: 240
+      techniques:
+        - technique_id: "T1484"
+          dataset: "datasets/attack_techniques/T1484/group_policy_created/group_policy_created.yml"
+          events_limit: 5
+          
+    # Hour 6: Deploy Cobalt Strike
+    - name: "Establish C2"
+      description: "Deploy Cobalt Strike beacon"
+      start_offset: 360
+      techniques:
+        - technique_id: "T1055"
+          dataset: "datasets/attack_techniques/T1055/cobalt_strike/cobalt_strike.yml"
+          events_limit: 30
+          
+        - technique_id: "T1572"
+          dataset: "datasets/attack_techniques/T1572/cobalt_strike/cobalt_strike.yml"
+          events_limit: 20
+          entity_mappings:
+            c2_domain: "update.microsofte[.]com"
+            
+    # Hour 8: Discovery
+    - name: "Network Discovery"
+      description: "Map network and identify high-value targets"
+      start_offset: 480
+      parallel: true
+      techniques:
+        - technique_id: "T1018"
+          dataset: "datasets/attack_techniques/T1018/atomic_red_team/atomic_red_team.yml"
+          events_limit: 100
+          
+        - technique_id: "T1016"
+          dataset: "datasets/attack_techniques/T1016/discovery_commands/discovery_commands.yml"
+          events_limit: 50
+          
+        - technique_id: "T1069.002"
+          dataset: "datasets/attack_techniques/T1069.002/domain_group_discovery_with_adsisearcher/domain_group_discovery_with_adsisearcher.yml"
+          events_limit: 30
+          
+    # Hour 10: Credential Harvesting
+    - name: "Mass Credential Theft"
+      description: "Harvest all available credentials"
+      start_offset: 600
+      techniques:
+        - technique_id: "T1003.001"
+          dataset: "datasets/attack_techniques/T1003.001/atomic_red_team/atomic_red_team.yml"
+          events_limit: 100
+          priority: "high"  # Critical detection point
+          
+        - technique_id: "T1003.002"
+          dataset: "datasets/attack_techniques/T1003.002/atomic_red_team/atomic_red_team.yml"
+          events_limit: 50
+          
+        - technique_id: "T1003.003"
+          dataset: "datasets/attack_techniques/T1003.003/atomic_red_team/atomic_red_team.yml"
+          events_limit: 50
+          
+    # Hour 12: Lateral Movement
+    - name: "Lateral Movement to Critical Systems"
+      description: "Move to domain controllers and file servers"
+      start_offset: 720
+      techniques:
+        - technique_id: "T1021.001"
+          dataset: "datasets/attack_techniques/T1021.001/rdp_creation/rdp_creation.yml"
+          events_limit: 20
+          entity_mappings:
+            target_hosts: ["DC01", "DC02", "FILESERVER01"]
+            
+        - technique_id: "T1021.002"
+          dataset: "datasets/attack_techniques/T1021.002/atomic_red_team/atomic_red_team.yml"
+          events_limit: 30
+          
+        - technique_id: "T1021.006"
+          dataset: "datasets/attack_techniques/T1021.006/lateral_movement/lateral_movement.yml"
+          events_limit: 20
+          
+    # Hour 14: Defense Evasion
+    - name: "Disable Security Tools"
+      description: "Disable AV and logging"
+      start_offset: 840
+      techniques:
+        - technique_id: "T1562.001"
+          dataset: "datasets/attack_techniques/T1562.001/disable_windows_defender/disable_windows_defender.yml"
+          events_limit: 20
+          
+        - technique_id: "T1070"
+          dataset: "datasets/attack_techniques/T1070/clear_event_logs/clear_event_logs.yml"
+          events_limit: 10
+          
+        - technique_id: "T1562.008"
+          dataset: "datasets/attack_techniques/T1562.008/delete_cloudwatch_log_group/delete_cloudwatch_log_group.yml"
+          events_limit: 5
+          
+    # Hour 16: Data Staging
+    - name: "Data Collection and Staging"
+      description: "Identify and stage valuable data"
+      start_offset: 960
+      techniques:
+        - technique_id: "T1005"
+          dataset: "datasets/attack_techniques/T1005/collection_via_automated_tool/collection_via_automated_tool.yml"
+          events_limit: 100
+          
+        - technique_id: "T1074"
+          dataset: "datasets/attack_techniques/T1074/stage_data/stage_data.yml"
+          events_limit: 50
+          entity_mappings:
+            staging_path: "C:\\Windows\\Temp\\backup"
+            
+        - technique_id: "T1560"
+          dataset: "datasets/attack_techniques/T1560/archive_collected_data/archive_collected_data.yml"
+          events_limit: 30
+          entity_mappings:
+            archive_tool: "7z.exe"
+            
+    # Hour 18: Deploy Ransomware
+    - name: "Ransomware Deployment"
+      description: "Deploy ransomware via GPO"
+      start_offset: 1080
+      techniques:
+        - technique_id: "T1486"
+          dataset: "datasets/attack_techniques/T1486/ransomware_execution/ransomware_execution.yml"
+          events_limit: 200
+          critical: true
+          entity_mappings:
+            ransomware_binary: "locker.exe"
+            ransom_note: "README_IMPORTANT.txt"
+            
+        - technique_id: "T1490"
+          dataset: "datasets/attack_techniques/T1490/delete_volume_shadow_copies/delete_volume_shadow_copies.yml"
+          events_limit: 50
+          
+    # Hour 20: Exfiltration
+    - name: "Data Exfiltration"
+      description: "Exfiltrate data before encryption"
+      start_offset: 1200
+      techniques:
+        - technique_id: "T1048"
+          dataset: "datasets/attack_techniques/T1048/exfiltration_over_alternative_protocol/exfiltration_over_alternative_protocol.yml"
+          events_limit: 100
+          entity_mappings:
+            exfil_destination: "transfer.megaupload[.]biz"
+            
+        - technique_id: "T1041"
+          dataset: "datasets/attack_techniques/T1041/exfiltration_over_c2/exfiltration_over_c2.yml"
+          events_limit: 200
+          
+  # Output configuration
+  output:
+    format: "unified"
+    preserve_original: false
+    add_campaign_metadata: true
+    
+  # Key detection opportunities
+  detections:
+    - name: "Suspicious AWS Access Key Creation"
+      technique: "T1078"
+      priority: "medium"
+      
+    - name: "Cobalt Strike Beacon Detection"
+      technique: "T1055"
+      priority: "high"
+      vendor: "CrowdStrike"
+      
+    - name: "LSASS Memory Access"
+      technique: "T1003.001"
+      priority: "critical"
+      
+    - name: "Mass File Encryption"
+      technique: "T1486"
+      priority: "critical"
+      
+    - name: "Shadow Copy Deletion"
+      technique: "T1490"
+      priority: "critical"

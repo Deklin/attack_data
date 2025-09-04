@@ -310,6 +310,10 @@ class StreamingConverterFactory:
     def get_converter(sourcetype: str, conversion_type: str = None) -> Optional[StreamingConverter]:
         """Get appropriate streaming converter based on sourcetype and conversion"""
         
+        # If conversion_type is 'none', return None to read as raw
+        if conversion_type == 'none':
+            return None
+        
         # Windows Event Logs
         if 'XmlWinEventLog' in sourcetype or conversion_type == 'xml_to_json':
             return WindowsXMLStreamingConverter()
@@ -318,8 +322,8 @@ class StreamingConverterFactory:
         elif 'crowdstrike' in sourcetype.lower():
             return CrowdStrikeStreamingConverter()
             
-        # AWS CloudTrail and other JSON formats (pass through as-is)
-        elif 'aws:' in sourcetype or 'json' in sourcetype.lower() or sourcetype.endswith('.json'):
+        # AWS CloudTrail, Zeek/Bro, and other JSON formats (pass through as-is)
+        elif 'aws:' in sourcetype or 'json' in sourcetype.lower() or sourcetype.endswith('.json') or 'bro:' in sourcetype.lower() or 'zeek:' in sourcetype.lower():
             return JSONStreamingConverter()
             
         return None

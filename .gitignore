@@ -103,3 +103,8 @@ venv.bak/
 .mypy_cache/
 package/bin/sftp-config.json
 package/default/sftp-config.json
+
+# Sumo Logic POC
+sumo/runtime.yaml
+sumo/bootstrap_output.json
+sumo/campaign_output/

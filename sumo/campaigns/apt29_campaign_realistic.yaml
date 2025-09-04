@@ -1,0 +1,228 @@
+# APT29 Campaign - With REAL Entity Values from Actual Logs
+# Based on actual entity values found in the attack_data repository
+
+campaign:
+  name: "APT29 - SolarWinds Style Campaign (Realistic)"
+  id: "apt29-realistic-001"
+  description: "APT29 simulation with actual entity values from logs"
+  author: "Security Research Team"
+  mitre_group: "G0016"  # APT29/Cozy Bear
+  
+  timeline:
+    start_time: "relative"  # Use current time as campaign start
+    duration_hours: 24       # 1-day compressed campaign
+    # time_compression: auto  # Will be calculated based on duration_hours and actual stage offsets
+    preserve_gaps: true      # Keep relative timing between events
+    
+    # How it works:
+    # - Original campaign stages span from minute 0 to minute 2880 (48 hours)
+    # - duration_hours sets how long you want the campaign to actually run
+    # - System calculates time_compression automatically
+    # - Example: If stages span 48 hours and you set duration_hours: 4, 
+    #   it will compress 12x to fit everything into 4 hours
+    
+  # Entity normalization - REAL values from actual logs
+  entities:
+    # Windows Computer Names (found in Windows Sysmon logs)
+    victim_computers:
+      original: 
+        - "win-dc-11.attackrange.local"
+        - "win-dc-469.attackrange.local"
+        - "win-dc-807.attackrange.local"
+        - "win-host-mhaag-attack-range-622"
+        - "WIN-HOST-MHAAG-"
+      replacement: "CORP-DC01.contoso.local"
+      
+    victim_workstations:
+      original:
+        - "ar-win-"
+        - "win-host-"
+        - "attack-range-"
+      replacement: "CORP-WKS"
+      
+    # Windows Users (found in logs)
+    victim_admin:
+      original:
+        - "ATTACKRANGE\\Administrator"
+        - "WIN-HOST-MHAAG-\\Administrator"
+        - "Administrator"
+      replacement: "CONTOSO\\admin.jones"
+      
+    # Note: NT AUTHORITY\SYSTEM is not replaced - it stays the same
+      
+    # AWS Entities (from CloudTrail logs)
+    aws_account:
+      original:
+        - "121521347698"  # Actual account from logs
+      replacement: "982746591023"
+      
+    aws_user:
+      original:
+        - "bhavin_cli"
+      replacement: "john.smith"
+      
+    aws_principal:
+      original:
+        - "AIDAYTOGP2RLEHRX5YWNV"
+      replacement: "AIDA2NJUV5TRB7EXAMPLE"
+      
+    aws_arn:
+      original:
+        - "arn:aws:iam::121521347698:user/bhavin_cli"
+      replacement: "arn:aws:iam::982746591023:user/john.smith"
+      
+    # Office 365 Entities (from O365 logs)
+    o365_user:
+      original:
+        - "user@contoso.onmicrosoft.com"
+      replacement: "sarah.jones@enterprise.onmicrosoft.com"
+      
+    o365_tenant:
+      original:
+        - "48203edf-5d2c-45f2-8123-a368cc8b0e51"
+      replacement: "92847563-8f2a-4b3c-9d1e-a45b78c9d123"
+      
+    # IP Addresses (from various logs)
+    internal_ips:
+      original:
+        - "10.0.1.12"
+        - "10.0.1.14"
+        - "10.0.1.5"
+      replacement: "192.168.100"  # Will become 192.168.100.12, etc
+      
+    external_ips:
+      original:
+        - "12.25.72.12"  # AWS source IP from logs
+      replacement: "185.220.101.45"  # Known APT29 IP
+      
+    # Domains
+    internal_domain:
+      original:
+        - "attackrange.local"
+        - "ATTACKRANGE"
+      replacement: "contoso.local"
+      
+    # Processes and Paths (preserve structure but normalize org)
+    process_paths:
+      original:
+        - "C:\\Users\\Administrator"
+        - "C:\\Users\\admin"
+      replacement: "C:\\Users\\admin.jones"
+      
+  stages:
+    # Stage 1: Initial Cloud Compromise
+    - name: "Cloud Account Takeover"
+      description: "Compromise AWS credentials and establish initial foothold"
+      timeline_position: 0  # 0% - Start immediately
+      # start_offset: 0  # Deprecated - use timeline_position instead
+      techniques:
+        - technique_id: "T1078"
+          dataset: "datasets/attack_techniques/T1078/aws_createaccesskey/aws_createaccesskey.yml"
+          events_limit: 0  # No limit, process all events 0  # 0 = no limit, process all events
+          notes: "AWS account 121521347698 becomes 982746591023"
+          
+    # Stage 2: Cloud Persistence
+    - name: "Establish Cloud Persistence"
+      description: "Create backdoor accounts in cloud services"
+      timeline_position: 2  # 2% - About 30 minutes into a 24-hour campaign
+      techniques:
+        - technique_id: "T1098"
+          dataset: "datasets/attack_techniques/T1098/o365_add_app_registration_owner/o365_add_app_registration_owner.yml"
+          events_limit: 0  # No limit, process all events 3
+          notes: "O365 tenant 48203edf becomes 92847563"
+          
+    # Stage 3: Discovery Phase
+    - name: "Environment Discovery"
+      description: "Enumerate AD environment"
+      timeline_position: 6  # 6% - About 1.5 hours into a 24-hour campaign
+      parallel: true
+      techniques:
+        - technique_id: "T1018"
+          dataset: "datasets/attack_techniques/T1018/atomic_red_team/atomic_red_team.yml"
+          events_limit: 0  # No limit, process all events 50
+          notes: "Computer win-dc-11.attackrange.local becomes CORP-DC01.contoso.local"
+          
+        - technique_id: "T1016"
+          dataset: "datasets/attack_techniques/T1016/discovery_commands/discovery_commands.yml"
+          events_limit: 0  # No limit, process all events 30
+          notes: "Internal IPs 10.0.1.x become 192.168.100.x"
+          
+    # Stage 4: Deploy Cobalt Strike
+    - name: "Command and Control"
+      description: "Deploy Cobalt Strike beacons"
+      timeline_position: 12  # 12% - About 3 hours into a 24-hour campaign
+      techniques:
+        - technique_id: "T1055"
+          dataset: "datasets/attack_techniques/T1055/cobalt_strike/cobalt_strike.yml"
+          events_limit: 0  # No limit, process all events 50
+          notes: "User ATTACKRANGE\\Administrator becomes CONTOSO\\admin.jones"
+          
+    # Stage 5: Credential Access
+    - name: "Credential Harvesting"
+      description: "Dump credentials from memory"
+      timeline_position: 17  # 17% - About 4 hours into a 24-hour campaign
+      techniques:
+        - technique_id: "T1003.001"
+          dataset: "datasets/attack_techniques/T1003.001/atomic_red_team/atomic_red_team.yml"
+          events_limit: 0  # No limit, process all events 100
+          notes: "Computer win-host-mhaag becomes CORP-DC01"
+          
+        - technique_id: "T1003.002"
+          dataset: "datasets/attack_techniques/T1003.002/atomic_red_team/atomic_red_team.yml"
+          events_limit: 0  # No limit, process all events 50
+          
+    # Stage 6: Lateral Movement
+    - name: "Lateral Movement"
+      description: "Move through network using stolen credentials"
+      timeline_position: 25  # 25% - About 6 hours into a 24-hour campaign
+      techniques:
+        - technique_id: "T1021.001"
+          dataset: "datasets/attack_techniques/T1021.001/rdp_creation/rdp_creation.yml"
+          events_limit: 0  # No limit, process all events 20
+          
+        - technique_id: "T1021.002"
+          dataset: "datasets/attack_techniques/T1021.002/atomic_red_team/atomic_red_team.yml"
+          events_limit: 0  # No limit, process all events 30
+          notes: "Domain computers normalized to contoso.local"
+          
+    # Stage 7: Data Collection
+    - name: "Data Collection"
+      description: "Identify and collect sensitive data"
+      timeline_position: 50  # 50% - Halfway through campaign (12 hours in 24-hour campaign)
+      techniques:
+        - technique_id: "T1005"
+          dataset: "datasets/attack_techniques/T1005/esxi_vm_download/esxi_vm_download.yml"
+          events_limit: 0  # No limit, process all events 50
+          
+    # Stage 8: Exfiltration
+    - name: "Data Exfiltration"
+      description: "Exfiltrate collected data"
+      timeline_position: 90  # 90% - Near end of campaign (21.6 hours in 24-hour campaign)
+      techniques:
+        - technique_id: "T1048"
+          dataset: "datasets/attack_techniques/T1048/ftp_connection/ftp_connection.yml"
+          events_limit: 0  # No limit, process all events 100
+          
+  # Output configuration
+  output:
+    format: "unified"
+    preserve_original: false
+    add_campaign_metadata: true
+    entity_validation: true  # Validate all replacements worked
+    
+  # Detection opportunities with actual values
+  detections:
+    - name: "AWS CreateAccessKey on account 982746591023"
+      technique: "T1078"
+      original_value: "121521347698"
+      replaced_value: "982746591023"
+      
+    - name: "Process injection by CONTOSO\\admin.jones"
+      technique: "T1055"
+      original_value: "ATTACKRANGE\\Administrator"
+      replaced_value: "CONTOSO\\admin.jones"
+      
+    - name: "LSASS access on CORP-DC01.contoso.local"
+      technique: "T1003.001"
+      original_value: "win-dc-11.attackrange.local"
+      replaced_value: "CORP-DC01.contoso.local"

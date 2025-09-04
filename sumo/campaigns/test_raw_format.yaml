@@ -1,0 +1,44 @@
+# Test Campaign - Verify Raw Format Preservation
+campaign:
+  name: "Test Raw Format Preservation"
+  id: "test-raw-001"
+  description: "Test that XML stays XML and JSON stays JSON"
+  
+  timeline:
+    start_time: "relative"
+    duration_hours: 1
+    
+  entities:
+    # Simple test replacements
+    test_computer:
+      original: 
+        - "win-dc-469.attackrange.local"
+      replacement: "TEST-DC01.example.com"
+      
+    test_user:
+      original:
+        - "ATTACKRANGE\\Administrator"
+      replacement: "EXAMPLE\\admin"
+      
+  stages:
+    # Test XML format preservation
+    - name: "Test XML Events"
+      description: "Verify XML events stay as XML"
+      timeline_position: 0
+      techniques:
+        - technique_id: "T1003.001"
+          dataset: "datasets/attack_techniques/T1003.001/atomic_red_team/atomic_red_team.yml"
+          events_limit: 3  # Just 3 events for testing
+          
+    # Test JSON format preservation  
+    - name: "Test JSON Events"
+      description: "Verify JSON events stay as JSON"
+      timeline_position: 50
+      techniques:
+        - technique_id: "T1048"
+          dataset: "datasets/attack_techniques/T1048/ftp_connection/ftp_connection.yml"
+          events_limit: 2  # Just 2 events for testing
+          
+  output:
+    format: "unified"
+    preserve_original: true

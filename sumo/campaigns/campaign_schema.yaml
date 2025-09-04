@@ -1,0 +1,188 @@
+# Campaign Schema Definition
+# This file defines the structure for APT simulation campaigns
+
+campaign:
+  # Campaign metadata
+  name: "APT29 - SolarWinds Style Campaign"
+  id: "campaign-001" 
+  description: "Simulates APT29/Cozy Bear tactics using cloud and on-premises techniques"
+  author: "Security Research Team"
+  mitre_group: "G0016"  # APT29
+  
+  # Time configuration
+  timeline:
+    start_time: "relative"  # or specific ISO datetime
+    time_compression: 1.0   # 1.0 = real-time, 0.1 = 10x faster
+    preserve_gaps: true     # Maintain relative timing between events
+    
+  # Entity normalization - replace values across all datasets
+  entities:
+    # Primary entities (will be replaced consistently)
+    victim_org:
+      original: ["attackrange.local", "win-dc-11.attackrange.local", "ar-win-"]
+      replacement: "contoso.com"
+      
+    attacker_ip:
+      original: ["10.0.1.5", "192.168.1.100"]
+      replacement: "185.220.101.45"  # Known APT29 IP
+      
+    victim_user:
+      original: ["Administrator", "admin", "user1"]
+      replacement: "john.smith"
+      
+    victim_email:
+      original: ["user@attackrange.local", "admin@test.com"]
+      replacement: "john.smith@contoso.com"
+      
+    aws_account:
+      original: ["111111111111", "123456789012"]
+      replacement: "987654321098"
+      
+    azure_tenant:
+      original: ["test-tenant-id", "00000000-0000-0000-0000-000000000000"]
+      replacement: "contoso-tenant-id"
+      
+  # Campaign stages (kill chain phases)
+  stages:
+    - name: "Initial Compromise"
+      description: "Phishing and credential theft"
+      start_offset: 0  # minutes from campaign start
+      techniques:
+        - technique_id: "T1566"
+          dataset: "datasets/attack_techniques/T1566/phishing_email/phishing_email.yml"
+          events_limit: 10
+          entity_mappings:
+            sender_email: "badactor@evil.com"
+            
+        - technique_id: "T1078"
+          dataset: "datasets/attack_techniques/T1078/aws_createaccesskey/aws_createaccesskey.yml"
+          events_limit: 5
+          delay_after: 15  # minutes after previous technique
+          
+    - name: "Establish Foothold"
+      description: "Create persistence mechanisms"
+      start_offset: 60  # 1 hour after campaign start
+      techniques:
+        - technique_id: "T1098"
+          dataset: "datasets/attack_techniques/T1098/o365_add_app_registration_owner/o365_add_app_registration_owner.yml"
+          events_limit: 3
+          
+        - technique_id: "T1136.003"
+          dataset: "datasets/attack_techniques/T1136.003/azure_ad_create_user/azure_ad_create_user.yml"
+          events_limit: 2
+          entity_mappings:
+            new_user: "svc_backup"
+            
+    - name: "Discovery"
+      description: "Enumerate environment"
+      start_offset: 180  # 3 hours after start
+      parallel: true  # These techniques happen simultaneously
+      techniques:
+        - technique_id: "T1018"
+          dataset: "datasets/attack_techniques/T1018/atomic_red_team/atomic_red_team.yml"
+          events_limit: 50
+          
+        - technique_id: "T1069.002"
+          dataset: "datasets/attack_techniques/T1069.002/domain_group_discovery/domain_group_discovery.yml"
+          events_limit: 20
+          
+        - technique_id: "T1087"
+          dataset: "datasets/attack_techniques/T1087/enumerate_users/enumerate_users.yml"
+          events_limit: 30
+          
+    - name: "Privilege Escalation"
+      description: "Elevate privileges"
+      start_offset: 360  # 6 hours
+      techniques:
+        - technique_id: "T1548"
+          dataset: "datasets/attack_techniques/T1548/bypass_uac/bypass_uac.yml"
+          events_limit: 10
+          
+        - technique_id: "T1055"
+          dataset: "datasets/attack_techniques/T1055/cobalt_strike/cobalt_strike.yml"
+          events_limit: 20
+          crowdstrike_detect: true  # Flag that CrowdStrike should detect this
+          
+    - name: "Credential Access"
+      description: "Harvest credentials"
+      start_offset: 480  # 8 hours
+      techniques:
+        - technique_id: "T1003.001"
+          dataset: "datasets/attack_techniques/T1003.001/atomic_red_team/atomic_red_team.yml"
+          events_limit: 50
+          entity_mappings:
+            process: "svchost.exe"  # Hide as legitimate process
+            
+        - technique_id: "T1003.002"
+          dataset: "datasets/attack_techniques/T1003.002/atomic_red_team/atomic_red_team.yml"
+          events_limit: 20
+          
+    - name: "Lateral Movement"
+      description: "Move through network"
+      start_offset: 720  # 12 hours
+      techniques:
+        - technique_id: "T1021.001"
+          dataset: "datasets/attack_techniques/T1021.001/rdp_connection/rdp_connection.yml"
+          events_limit: 10
+          entity_mappings:
+            source_host: "WORKSTATION01"
+            dest_host: "DC01"
+            
+        - technique_id: "T1021.002"
+          dataset: "datasets/attack_techniques/T1021.002/atomic_red_team/atomic_red_team.yml"
+          events_limit: 15
+          
+        - technique_id: "T1021.006"
+          dataset: "datasets/attack_techniques/T1021.006/lateral_movement_pssession/lateral_movement_pssession.yml"
+          events_limit: 10
+          
+    - name: "Data Staging"
+      description: "Collect and stage data"
+      start_offset: 1440  # 24 hours
+      techniques:
+        - technique_id: "T1074"
+          dataset: "datasets/attack_techniques/T1074/stage_data/stage_data.yml"
+          events_limit: 30
+          entity_mappings:
+            staging_dir: "C:\\ProgramData\\Microsoft\\Temp"
+            
+        - technique_id: "T1560"
+          dataset: "datasets/attack_techniques/T1560/archive_data/archive_data.yml"
+          events_limit: 20
+          entity_mappings:
+            archive_name: "backup.rar"
+            
+    - name: "Exfiltration"
+      description: "Exfiltrate data"
+      start_offset: 2880  # 48 hours
+      techniques:
+        - technique_id: "T1048"
+          dataset: "datasets/attack_techniques/T1048/dns_exfil/dns_exfil.yml"
+          events_limit: 100
+          entity_mappings:
+            c2_domain: "files.storage-service[.]online"
+            
+        - technique_id: "T1041"
+          dataset: "datasets/attack_techniques/T1041/exfil_over_c2/exfil_over_c2.yml"
+          events_limit: 50
+          
+  # Output configuration
+  output:
+    format: "unified"  # Combine all logs into single timeline
+    preserve_original: false  # Keep original logs separately
+    add_campaign_metadata: true  # Add campaign context to each event
+    
+  # Detection opportunities (for training/testing)
+  detections:
+    - name: "Suspicious AWS Key Creation"
+      technique: "T1078"
+      expected_trigger: true
+      
+    - name: "LSASS Memory Dump"
+      technique: "T1003.001"
+      expected_trigger: true
+      
+    - name: "Cobalt Strike Beacon"
+      technique: "T1055"
+      expected_trigger: true
+      vendor: "CrowdStrike"
