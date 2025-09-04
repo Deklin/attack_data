@@ -2,6 +2,33 @@
 
 This directory contains a proof-of-concept (POC) for ingesting Splunk Attack Data into Sumo Logic, with support for format conversion, time-shifting, and Cloud SIEM integration.
 
+## Directory Structure
+
+```
+sumo/
+├── lib/                  # Python library modules
+│   ├── converters.py     # Format conversion (XML to JSON, etc.)
+│   └── timeshift.py      # Time-shifting functionality
+├── config/               # Configuration files
+│   ├── config.yaml       # Main configuration
+│   ├── config.yaml.template  # Configuration template
+│   └── runtime.yaml      # Runtime state (auto-generated)
+├── scripts/              # Shell scripts
+│   └── run_campaign.sh   # Campaign runner script
+├── campaigns/            # Attack campaign definitions
+│   ├── simple_ransomware.yaml
+│   ├── apt29_campaign_realistic.yaml
+│   └── quick_test.yaml
+├── tests/                # Test files
+│   ├── test_timeshift.py
+│   └── verify_csiem.py
+├── campaign_output/      # Campaign execution outputs (gitignored)
+├── bootstrap.py          # Bootstrap Sumo Logic resources
+├── replay.py            # Replay attack data to Sumo
+└── campaign_runner.py   # Run attack campaigns
+
+```
+
 ## Features
 
 - ✅ **Automatic bootstrapping** of Sumo Logic collectors and HTTP sources with CSIEM configuration
@@ -45,7 +72,7 @@ pip install -r ../bin/requirements.txt
 
 ### 2. Configuration
 
-Edit `sumo/config.yaml` with your Sumo Logic credentials:
+Edit `sumo/config/config.yaml` with your Sumo Logic credentials:
 
 ```yaml
 sumologic:

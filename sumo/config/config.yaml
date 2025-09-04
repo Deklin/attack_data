@@ -27,10 +27,10 @@ sumologic:
       - name: Windows-Events
         description: Windows Event Logs in JSON format
         category: csiem/attack_data/windows
-        parser_path: /Parsers/System/Microsoft/Sysmon-JSON
+        parser_path: /Parsers/System/Microsoft/Windows-XML
         batch_size: 50
         format: XML
-        conversion: xml_to_json
+        conversion: none
         # Splunk sourcetype mappings
         sourcetype_mappings:
           - XmlWinEventLog

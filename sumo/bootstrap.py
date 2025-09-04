@@ -14,7 +14,7 @@ from datetime import datetime
 
 
 class SumoLogicBootstrap:
-    def __init__(self, config_file: str = 'sumo/config.yaml', runtime_file: str = 'sumo/runtime.yaml'):
+    def __init__(self, config_file: str = 'sumo/config/config.yaml', runtime_file: str = 'sumo/config/runtime.yaml'):
         """Initialize bootstrap with configuration"""
         self.config_file = config_file
         self.runtime_file = runtime_file

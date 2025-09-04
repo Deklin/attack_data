@@ -13,7 +13,7 @@ def verify_source_config():
     """Check if sources have CSIEM forwarding and parsers configured"""
     
     # Load configuration
-    with open('sumo/config.yaml', 'r') as f:
+    with open('sumo/config/config.yaml', 'r') as f:
         config = yaml.safe_load(f)
     
     # Load bootstrap output

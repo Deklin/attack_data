@@ -11,7 +11,6 @@ import json
 import time
 import re
 import xml.etree.ElementTree as ET
-import requests
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Any, Union, Tuple
 from pathlib import Path
@@ -22,8 +21,10 @@ from tqdm import tqdm
 # Add parent directory to path for imports
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from sumo.timeshift import TimeShifter
-from sumo.converters import StreamingConverterFactory
+from sumo.lib.timeshift import TimeShifter
+from sumo.lib.converters import StreamingConverterFactory
+from sumo.lib.sumo_sender import SumoSender
+from sumo.lib.git_lfs import GitLFSHandler
 
 
 class EntityNormalizer:
@@ -733,14 +734,14 @@ class CampaignRunner:
         
         # Load runtime config for endpoints
         try:
-            with open('sumo/runtime.yaml', 'r') as f:
+            with open('sumo/config/runtime.yaml', 'r') as f:
                 runtime_config = yaml.safe_load(f)
         except FileNotFoundError:
-            print("❌ Error: sumo/runtime.yaml not found. Run bootstrap.py first.")
+            print("❌ Error: sumo/config/runtime.yaml not found. Run bootstrap.py first.")
             return 0
             
         # Load main config for source configurations
-        with open('sumo/config.yaml', 'r') as f:
+        with open('sumo/config/config.yaml', 'r') as f:
             main_config = yaml.safe_load(f)
             
         # Build sourcetype to source mapping
@@ -899,14 +900,14 @@ class CampaignRunner:
                     payload = '\n'.join(json_lines)
                     content_type = 'text/plain'  # NDJSON uses text/plain
                 
-                # Add headers for CSIEM
-                headers = {
-                    'Content-Type': content_type,
-                    'X-Sumo-Category': f'attack_data/campaign/{source_name}'
-                }
-                
+                # Use the extracted SumoSender module
                 try:
-                    response = requests.post(endpoint_url, data=payload, headers=headers)
+                    response = SumoSender.send_raw(
+                        endpoint_url, 
+                        payload,
+                        content_type,
+                        timeout=30
+                    )
                     if response.status_code == 200:
                         total_sent += len(batch)
                         pbar.update(len(batch))

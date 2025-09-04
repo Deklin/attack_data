@@ -6,7 +6,10 @@ Unit tests for timeshift functionality
 import unittest
 import json
 from datetime import datetime, timedelta, timezone
-from sumo.timeshift import TimeShifter
+import sys
+import os
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from lib.timeshift import TimeShifter
 
 
 class TestTimeShifter(unittest.TestCase):
