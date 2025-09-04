@@ -8,13 +8,13 @@ This directory contains a proof-of-concept (POC) for ingesting Splunk Attack Dat
 sumo/
 ├── lib/                  # Python library modules
 │   ├── converters.py     # Format conversion (XML to JSON, etc.)
-│   └── timeshift.py      # Time-shifting functionality
+│   ├── timeshift.py      # Time-shifting functionality
+│   ├── git_lfs.py        # Git LFS file handling
+│   └── sumo_sender.py    # Sumo Logic HTTP sending logic
 ├── config/               # Configuration files
 │   ├── config.yaml       # Main configuration
 │   ├── config.yaml.template  # Configuration template
 │   └── runtime.yaml      # Runtime state (auto-generated)
-├── scripts/              # Shell scripts
-│   └── run_campaign.sh   # Campaign runner script
 ├── campaigns/            # Attack campaign definitions
 │   ├── simple_ransomware.yaml
 │   ├── apt29_campaign_realistic.yaml
@@ -24,8 +24,9 @@ sumo/
 │   └── verify_csiem.py
 ├── campaign_output/      # Campaign execution outputs (gitignored)
 ├── bootstrap.py          # Bootstrap Sumo Logic resources
-├── replay.py            # Replay attack data to Sumo
-└── campaign_runner.py   # Run attack campaigns
+├── replay.py             # Replay attack data to Sumo
+├── campaign_runner.py    # Run attack campaigns
+└── run_campaign.sh       # Interactive campaign runner script
 
 ```
 
@@ -318,6 +319,21 @@ python sumo/replay.py datasets/attack_techniques/T1003.001/atomic_red_team/atomi
 - **Character Buffering**: XML parser handles concatenated events efficiently
 
 ## Examples
+
+### Campaign Runner
+
+Run multi-stage attack campaigns with unified timeline:
+
+```bash
+# Interactive menu to select and run campaigns
+./sumo/run_campaign.sh
+
+# Or run directly with Python
+python sumo/campaign_runner.py sumo/campaigns/simple_ransomware.yaml
+
+# Dry run to test without sending to Sumo
+python sumo/campaign_runner.py sumo/campaigns/simple_ransomware.yaml --dry-run
+```
 
 ### Replay Multiple Techniques
 
