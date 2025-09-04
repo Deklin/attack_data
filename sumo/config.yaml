@@ -3,10 +3,10 @@
 
 # Global timeshift configuration
 timeshift:
-  enabled: true  # Enable timestamp shifting
-  mode: relative  # 'relative' preserves time gaps, 'absolute' sets all to target
-  target: now  # 'now' or ISO date like '2024-12-25T10:00:00'
-  cache_shifts: true  # Cache shift delta per dataset for consistency
+  enabled: true # Enable timestamp shifting
+  mode: relative # 'relative' preserves time gaps, 'absolute' sets all to target
+  target: now # 'now' or ISO date like '2024-12-25T10:00:00'
+  cache_shifts: true # Cache shift delta per dataset for consistency
 
 sumologic:
   # API credentials (using staging environment)
@@ -19,7 +19,7 @@ sumologic:
     name: Splunk-Attack-Data-POC
     description: Collector for Splunk Attack Data
     category: csiem/attack_data
-    id: 113314659  # Auto-populated by bootstrap
+    id: 113314659 # Auto-populated by bootstrap
 
     # HTTP Sources under this collector
     sources:
@@ -37,14 +37,24 @@ sumologic:
           - XmlWinEventLog:Microsoft-Windows-Sysmon/Operational
           - XmlWinEventLog:Security
           - XmlWinEventLog:System
+          - XmlWinEventLog:Microsoft-Windows-PowerShell/Operational
+          - XmlWinEventLog:Microsoft-Windows-TaskScheduler
+          - XmlWinEventLog:Microsoft-Windows-TerminalServices-RemoteConnectionManager
+          - XmlWinEventLog:Microsoft-Windows-ProcessExitMonitor
+          - XmlWinEventLog:Microsoft-Windows-Security-SPP
+          - XmlWinEventLog:Microsoft-Windows-Eventlog
+          - XmlWinEventLog:Microsoft-Windows-AppXDeployment-Server
+          - XmlWinEventLog:Microsoft-Windows-AppxPackagingOM
+          - XmlWinEventLog:Auditing
+          - XmlWinEventLog:MSSQLSERVER
         # Timeshift configuration for Windows events
         timeshift:
           fields:
-            - path: "TimeCreated"  # System timestamp from XML
-              format: "auto"  # Auto-detect ISO8601 variant
-            - path: "EventData.UtcTime"  # Sysmon event time
+            - path: "TimeCreated" # System timestamp from XML
+              format: "auto" # Auto-detect ISO8601 variant
+            - path: "EventData.UtcTime" # Sysmon event time
               format: "%Y-%m-%d %H:%M:%S.%f"
-            - path: "EventData.CreationUtcTime"  # File creation times
+            - path: "EventData.CreationUtcTime" # File creation times
               format: "%Y-%m-%d %H:%M:%S.%f"
 
       # CrowdStrike Falcon Source
@@ -62,9 +72,9 @@ sumologic:
         # Timeshift configuration for CrowdStrike events
         timeshift:
           fields:
-            - path: "timestamp"  # Main event timestamp (milliseconds since epoch)
+            - path: "timestamp" # Main event timestamp (milliseconds since epoch)
               format: "epoch_ms"
-            - path: "ContextTimeStamp"  # Context timestamp (seconds.fractional)
+            - path: "ContextTimeStamp" # Context timestamp (seconds.fractional)
               format: "epoch_float"
 
       # AWS CloudTrail Source
@@ -83,13 +93,13 @@ sumologic:
         # Timeshift configuration for AWS CloudTrail events
         timeshift:
           fields:
-            - path: "eventTime"  # Main event timestamp
-              format: "auto"  # ISO8601 format
-            - path: "userIdentity.sessionContext.attributes.creationDate"  # Session creation
+            - path: "eventTime" # Main event timestamp
+              format: "auto" # ISO8601 format
+            - path: "userIdentity.sessionContext.attributes.creationDate" # Session creation
               format: "auto"
-            - path: "responseElements.createdDate"  # For create operations
+            - path: "responseElements.createdDate" # For create operations
               format: "auto"
-            - path: "requestParameters.createdDate"  # Request parameters
+            - path: "requestParameters.createdDate" # Request parameters
               format: "auto"
 
       # Okta Identity Source
@@ -106,8 +116,67 @@ sumologic:
         # Timeshift configuration for Okta events
         timeshift:
           fields:
-            - path: "published"  # Main event timestamp
-              format: "auto"  # ISO8601 with milliseconds
+            - path: "published" # Main event timestamp
+              format: "auto" # ISO8601 with milliseconds
+
+      # Azure AD Source
+      - name: Azure-AD
+        description: Azure Active Directory sign-in and audit logs
+        category: csiem/attack_data/identity/azure
+        parser_path: /Parsers/System/Microsoft/Microsoft Azure JSON
+        batch_size: 100
+        format: JSON
+        conversion: none
+        # Splunk sourcetype mappings
+        sourcetype_mappings:
+          - azure:monitor:aad
+        # Timeshift configuration for Azure AD events
+        timeshift:
+          fields:
+            - path: "time" # Event timestamp
+              format: "auto" # ISO8601 with Z timezone
+            - path: "properties.createdDateTime" # Sign-in time
+              format: "auto" # ISO8601 variant
+
+      # Office 365 Management Activity Source
+      - name: Office365-Management
+        description: Office 365 Management Activity API logs
+        category: csiem/attack_data/saas/o365
+        parser_path: /Parsers/System/Microsoft/Office 365
+        batch_size: 100
+        format: JSON
+        conversion: none
+        # Splunk sourcetype mappings
+        sourcetype_mappings:
+          - o365:management:activity
+        # Timeshift configuration for O365 events
+        timeshift:
+          fields:
+            - path: "CreationTime" # Activity timestamp
+              format: "auto" # ISO8601
+
+      # Linux Sysmon Source
+      - name: Linux-Sysmon
+        description: Linux Sysmon events for system monitoring and threat detection
+        category: csiem/attack_data/endpoint/linux
+        parser_path: /Parsers/System/Linux/Linux Sysmon XML
+        batch_size: 50
+        format: XML
+        conversion: none
+        # Splunk sourcetype mappings
+        sourcetype_mappings:
+          - sysmon_linux
+          - sysmon:linux
+          - sysmon
+        # Timeshift configuration for Linux Sysmon events
+        timeshift:
+          fields:
+            - path: "TimeCreated" # System timestamp from XML
+              format: "auto" # ISO8601 with nanoseconds
+            - path: "EventData.UtcTime" # Sysmon event time
+              format: "%Y-%m-%d %H:%M:%S.%f"
+            - path: "EventData.CreationUtcTime" # File creation times
+              format: "%Y-%m-%d %H:%M:%S.%f"
 
 # Format conversion configurations
 converters:
@@ -157,4 +226,4 @@ test:
 
 # Bootstrap metadata (auto-populated by bootstrap.py)
 bootstrap:
-  last_updated: '2025-09-04T10:57:19.740394'
+  last_updated: "2025-09-04T10:57:19.740394"

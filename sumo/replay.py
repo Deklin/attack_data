@@ -310,8 +310,17 @@ class SumoReplay:
                             shifted_max_time = timestamp
                 
             # Send to Sumo
-            if len(batch) == 1:
-                # Send single event as JSON
+            # Handle XML events differently - send raw XML instead of JSON wrapper
+            if len(batch) == 1 and isinstance(batch[0], dict) and '_raw' in batch[0]:
+                # Single XML event - send raw XML
+                payload = batch[0]['_raw']
+                content_type = 'text/plain'
+            elif len(batch) > 1 and all(isinstance(event, dict) and '_raw' in event for event in batch):
+                # Multiple XML events - send as raw XML lines
+                payload = '\n'.join(event['_raw'] for event in batch)
+                content_type = 'text/plain'
+            elif len(batch) == 1:
+                # Send single JSON event
                 payload = json.dumps(batch[0])
                 content_type = 'application/json'
             else:
@@ -417,8 +426,55 @@ class SumoReplay:
         except Exception as e:
             return None
             
-    def _get_nested_value(self, data: Dict, path: str):
-        """Get value from nested path in dict"""
+    def _get_nested_value(self, data, path: str):
+        """Get value from nested path in dict or XML string"""
+        # Handle XML wrapped in dict with _raw key (conversion: none case)
+        if isinstance(data, dict) and '_raw' in data:
+            xml_string = data['_raw']
+            if isinstance(xml_string, str) and xml_string.strip().startswith('<'):
+                try:
+                    import xml.etree.ElementTree as ET
+                    root = ET.fromstring(xml_string.strip())
+                    
+                    if path == 'TimeCreated':
+                        # Handle System/TimeCreated/@SystemTime
+                        timecreated = root.find('.//TimeCreated')
+                        if timecreated is not None:
+                            return timecreated.get('SystemTime')
+                    elif path.startswith('EventData.'):
+                        # Handle EventData fields
+                        field_name = path.split('.', 1)[1]
+                        data_elem = root.find(f'.//Data[@Name="{field_name}"]')
+                        if data_elem is not None:
+                            return data_elem.text
+                            
+                    return None
+                except:
+                    return None
+        
+        # Handle raw XML strings
+        if isinstance(data, str) and data.strip().startswith('<'):
+            try:
+                import xml.etree.ElementTree as ET
+                root = ET.fromstring(data.strip())
+                
+                if path == 'TimeCreated':
+                    # Handle System/TimeCreated/@SystemTime
+                    timecreated = root.find('.//TimeCreated')
+                    if timecreated is not None:
+                        return timecreated.get('SystemTime')
+                elif path.startswith('EventData.'):
+                    # Handle EventData fields
+                    field_name = path.split('.', 1)[1]
+                    data_elem = root.find(f'.//Data[@Name="{field_name}"]')
+                    if data_elem is not None:
+                        return data_elem.text
+                        
+                return None
+            except:
+                return None
+        
+        # Handle dict objects
         if not isinstance(data, dict):
             return None
             

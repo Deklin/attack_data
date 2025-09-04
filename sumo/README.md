@@ -256,6 +256,18 @@ The bootstrap process sets:
 - **Timestamps**: published field
 - **Events**: System log, authentication events
 
+### Azure AD
+- **Sourcetypes**: `azure:monitor:aad`
+- **Format**: JSON
+- **Timestamps**: time field (ISO8601)
+- **Events**: Sign-in logs, audit logs, user activities
+
+### Office 365 Management Activity
+- **Sourcetypes**: `o365:management:activity`
+- **Format**: JSON
+- **Timestamps**: CreationTime field
+- **Events**: Azure AD operations, Exchange, SharePoint, Teams activities
+
 ## Git LFS Handling
 
 The POC automatically detects and downloads Git LFS files on-demand:
@@ -307,6 +319,12 @@ python sumo/replay.py datasets/attack_techniques/T1078/aws_console_login/aws_con
 
 # Okta
 python sumo/replay.py datasets/attack_techniques/T1110/okta_multiple_accounts_lockout/okta_multiple_accounts_lockout.yml
+
+# Azure AD
+python sumo/replay.py datasets/attack_techniques/T1078.004/azuread/azuread.yml
+
+# Office 365
+python sumo/replay.py datasets/attack_techniques/T1098/o365_add_app_registration_owner/o365_add_app_registration_owner.yml
 ```
 
 ## Querying in Sumo Logic

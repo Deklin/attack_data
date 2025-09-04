@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+"""
+Unit tests for timeshift functionality
+"""
+
+import unittest
+import json
+from datetime import datetime, timedelta, timezone
+from sumo.timeshift import TimeShifter
+
+
+class TestTimeShifter(unittest.TestCase):
+    
+    def setUp(self):
+        """Set up test fixtures"""
+        self.global_config = {
+            'enabled': True,
+            'mode': 'relative',
+            'target': 'now',
+            'cache_shifts': True
+        }
+        self.shifter = TimeShifter(self.global_config)
+        
+    def test_json_timeshift(self):
+        """Test timeshifting JSON events"""
+        # Test data with CrowdStrike format
+        event = {
+            "timestamp": 1605279018654,  # 2020-11-13T15:50:18.654Z
+            "ContextTimeStamp": 1605279018.654,
+            "event_type": "ProcessRollup2",
+            "event_simpleName": "ProcessRollup2"
+        }
+        
+        source_config = {
+            "timeshift": {
+                "fields": [
+                    {"path": "timestamp", "format": "epoch_ms"},
+                    {"path": "ContextTimeStamp", "format": "epoch_float"}
+                ]
+            }
+        }
+        
+        # Process event
+        result = self.shifter.process_event(event, source_config, "test-dataset")
+        
+        # Verify timestamps were shifted to recent time
+        self.assertIsInstance(result, dict)
+        self.assertIn("timestamp", result)
+        self.assertIn("ContextTimeStamp", result)
+        
+        # Converted timestamps should be recent (within last day)
+        new_ts = int(result["timestamp"]) / 1000
+        now = datetime.now(timezone.utc).timestamp()
+        self.assertLess(abs(now - new_ts), 86400)  # Within 1 day
+        
+    def test_xml_timeshift(self):
+        """Test timeshifting XML events"""
+        xml_event = '''<Event><System><Provider Name="Linux-Sysmon" Guid="{ff032593-a8d3-4f13-b0d6-01fc615a0f97}"/><EventID>11</EventID><Version>2</Version><Level>4</Level><Task>11</Task><Opcode>0</Opcode><Keywords>0x8000000000000000</Keywords><TimeCreated SystemTime="2022-02-14T08:43:48.426618000Z"/><EventRecordID>1740070</EventRecordID><Correlation/><Execution ProcessID="1130" ThreadID="1130"/><Channel>Linux-Sysmon/Operational</Channel><Computer>sysmonlinux-tcontreras-attack-range-1898</Computer><Security UserId="0"/></System><EventData><Data Name="RuleName">-</Data><Data Name="UtcTime">2022-02-14 08:43:48.430</Data><Data Name="ProcessGuid">{ec2ab09f-1008-620a-3038-4b2bf3550000}</Data><Data Name="ProcessId">1571</Data><Data Name="Image">/opt/splunkforwarder/bin/splunkd</Data><Data Name="TargetFilename">/opt/splunkforwarder/var/lib/splunk/modinputs/journald/sysmon.checkpoint.tmp.f41a43b49ececb84</Data><Data Name="CreationUtcTime">2022-02-14 08:43:48.430</Data><Data Name="User">root</Data></EventData></Event>'''
+        
+        source_config = {
+            "timeshift": {
+                "fields": [
+                    {"path": "TimeCreated", "format": "auto"},
+                    {"path": "EventData.UtcTime", "format": "%Y-%m-%d %H:%M:%S.%f"}
+                ]
+            }
+        }
+        
+        # Process XML event
+        result = self.shifter.process_event(xml_event, source_config, "test-xml-dataset")
+        
+        # Verify it's still XML and timestamps were shifted
+        self.assertIsInstance(result, str)
+        self.assertTrue(result.strip().startswith('<Event>'))
+        
+        # Parse the result to verify timestamps
+        import xml.etree.ElementTree as ET
+        root = ET.fromstring(result)
+        
+        # Check TimeCreated was shifted
+        timecreated = root.find('.//TimeCreated')
+        self.assertIsNotNone(timecreated)
+        system_time = timecreated.get('SystemTime')
+        self.assertIsNotNone(system_time)
+        
+        # Should be recent (2025, not 2022)
+        self.assertTrue(system_time.startswith('2025'))
+        
+    def test_xml_wrapped_timeshift(self):
+        """Test timeshifting XML events wrapped in _raw dict"""
+        xml_string = '''<Event><System><TimeCreated SystemTime="2021-02-22T22:05:18.664Z"/></System><EventData><Data Name="UtcTime">2021-02-22 22:05:18.664</Data></EventData></Event>'''
+        
+        event = {"_raw": xml_string}
+        
+        source_config = {
+            "timeshift": {
+                "fields": [
+                    {"path": "TimeCreated", "format": "auto"},
+                    {"path": "EventData.UtcTime", "format": "%Y-%m-%d %H:%M:%S.%f"}
+                ]
+            }
+        }
+        
+        # Process wrapped XML event
+        result = self.shifter.process_event(event, source_config, "test-wrapped-xml")
+        
+        # Verify structure preserved but timestamps shifted
+        self.assertIsInstance(result, dict)
+        self.assertIn("_raw", result)
+        
+        # Parse the XML inside _raw to verify timestamps
+        import xml.etree.ElementTree as ET
+        root = ET.fromstring(result["_raw"])
+        
+        timecreated = root.find('.//TimeCreated')
+        system_time = timecreated.get('SystemTime')
+        
+        # Should be shifted to recent time (2025, not 2021)
+        self.assertTrue(system_time.startswith('2025'))
+        
+    def test_aws_json_timeshift(self):
+        """Test timeshifting AWS CloudTrail JSON events"""
+        event = {
+            "eventTime": "2021-02-26T01:35:42Z",
+            "eventName": "CreateAccessKey",
+            "userIdentity": {
+                "sessionContext": {
+                    "attributes": {
+                        "creationDate": "2021-02-26T01:30:00Z"
+                    }
+                }
+            }
+        }
+        
+        source_config = {
+            "timeshift": {
+                "fields": [
+                    {"path": "eventTime", "format": "auto"},
+                    {"path": "userIdentity.sessionContext.attributes.creationDate", "format": "auto"}
+                ]
+            }
+        }
+        
+        # Process event
+        result = self.shifter.process_event(event, source_config, "test-aws")
+        
+        # Verify timestamps were shifted
+        self.assertIsInstance(result, dict)
+        self.assertTrue(result["eventTime"].startswith('2025'))
+        self.assertTrue(result["userIdentity"]["sessionContext"]["attributes"]["creationDate"].startswith('2025'))
+        
+    def test_format_preservation(self):
+        """Test that timestamp formats are preserved after shifting"""
+        # Test different timestamp formats
+        test_cases = [
+            {
+                "name": "epoch_ms",
+                "event": {"ts": 1605279018654},
+                "config": {"path": "ts", "format": "epoch_ms"},
+                "check": lambda x: isinstance(x, str) and x.isdigit()
+            },
+            {
+                "name": "epoch_float", 
+                "event": {"ts": 1605279018.654},
+                "config": {"path": "ts", "format": "epoch_float"},
+                "check": lambda x: isinstance(x, str) and '.' in x
+            },
+            {
+                "name": "iso_with_z",
+                "event": {"ts": "2020-11-13T15:50:18.654Z"},
+                "config": {"path": "ts", "format": "auto"},
+                "check": lambda x: isinstance(x, str) and x.endswith('Z')
+            },
+            {
+                "name": "custom_format",
+                "event": {"ts": "2020-11-13 15:50:18.654"},
+                "config": {"path": "ts", "format": "%Y-%m-%d %H:%M:%S.%f"},
+                "check": lambda x: isinstance(x, str) and ' ' in x and not 'T' in x
+            }
+        ]
+        
+        for case in test_cases:
+            with self.subTest(format=case["name"]):
+                source_config = {"timeshift": {"fields": [case["config"]]}}
+                result = self.shifter.process_event(case["event"], source_config, f"test-{case['name']}")
+                
+                # Verify format preserved
+                self.assertTrue(case["check"](result["ts"]), 
+                              f"Format not preserved for {case['name']}: {result['ts']}")
+                
+    def test_cache_consistency(self):
+        """Test that timeshift caching produces consistent results"""
+        event1 = {"timestamp": 1605279018654}
+        event2 = {"timestamp": 1605279078654}  # 1 minute later
+        
+        source_config = {
+            "timeshift": {
+                "fields": [{"path": "timestamp", "format": "epoch_ms"}]
+            }
+        }
+        
+        # Process both events with same dataset ID
+        result1 = self.shifter.process_event(event1, source_config, "test-cache")
+        result2 = self.shifter.process_event(event2, source_config, "test-cache")
+        
+        # Calculate time difference
+        ts1 = int(result1["timestamp"])
+        ts2 = int(result2["timestamp"])
+        diff_ms = ts2 - ts1
+        
+        # Should preserve the original 1-minute (60000ms) difference
+        self.assertEqual(diff_ms, 60000, "Time relationships not preserved with caching")
+        
+    def test_disabled_timeshift(self):
+        """Test that timeshift can be disabled"""
+        disabled_config = {
+            'enabled': False,
+            'mode': 'relative', 
+            'target': 'now',
+            'cache_shifts': True
+        }
+        disabled_shifter = TimeShifter(disabled_config)
+        
+        event = {"timestamp": 1605279018654}
+        source_config = {
+            "timeshift": {
+                "fields": [{"path": "timestamp", "format": "epoch_ms"}]
+            }
+        }
+        
+        # Process event with disabled shifter
+        result = disabled_shifter.process_event(event, source_config, "test-disabled")
+        
+        # Event should be unchanged
+        self.assertEqual(result, event)
+
+
+if __name__ == '__main__':
+    unittest.main()

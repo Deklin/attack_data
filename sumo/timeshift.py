@@ -217,28 +217,123 @@ class TimeShifter:
             return timedelta(0)  # Not implemented yet
     
     def process_event(self, event: Union[Dict, str], source_config: Dict, dataset_id: str) -> Union[Dict, str]:
-        """Process and timeshift a single event"""
+        """Process and timeshift a single event (generalized for any format)"""
         if not self.enabled:
             return event
             
-        # Handle XML events (Windows)
-        is_xml = False
-        if isinstance(event, dict) and len(event) == 1:
-            # Check if this is our converted Windows XML
-            root_key = list(event.keys())[0]
-            if root_key in ['Event', 'Provider', 'System', 'EventData']:
-                # This is converted Windows XML
-                is_xml = True
-        
-        # Get or calculate shift delta
-        if self.cache_shifts:
-            if dataset_id not in self.shift_cache:
-                # Need to calculate - use this event as sample
-                self.shift_cache[dataset_id] = self.calculate_shift_delta([event], source_config)
-            shift_delta = self.shift_cache[dataset_id]
-        else:
-            shift_delta = self.calculate_shift_delta([event], source_config)
+        # Handle XML wrapped in dict with _raw key (conversion: none case)
+        if isinstance(event, dict) and '_raw' in event:
+            xml_string = event['_raw']
+            if isinstance(xml_string, str) and xml_string.strip().startswith('<'):
+                # Process the XML and update the _raw field
+                shifted_xml = self._process_xml_event(xml_string, source_config, dataset_id)
+                event['_raw'] = shifted_xml
+                return event
             
+        # Handle raw XML strings 
+        if isinstance(event, str) and event.strip().startswith('<'):
+            return self._process_xml_event(event, source_config, dataset_id)
+        
+        # Handle JSON/dict events
+        if isinstance(event, dict):
+            return self._process_dict_event(event, source_config, dataset_id)
+            
+        return event
+    
+    def _get_shift_delta(self, event_sample: Union[Dict, str], source_config: Dict, dataset_id: str) -> timedelta:
+        """Get or calculate shift delta for a dataset"""
+        if self.cache_shifts and dataset_id in self.shift_cache:
+            return self.shift_cache[dataset_id]
+            
+        # Calculate shift from first available timestamp
+        shift_delta = timedelta(0)
+        timeshift_config = source_config.get('timeshift', {})
+        fields = timeshift_config.get('fields', [])
+        
+        for field_config in fields:
+            path = field_config['path']
+            format_type = field_config.get('format', 'auto')
+            
+            # Try to get timestamp value
+            ts_str = None
+            
+            # Handle XML wrapped in dict with _raw key
+            if isinstance(event_sample, dict) and '_raw' in event_sample:
+                xml_string = event_sample['_raw']
+                if isinstance(xml_string, str) and xml_string.strip().startswith('<'):
+                    try:
+                        root = ET.fromstring(xml_string.strip())
+                        if path == 'TimeCreated':
+                            ts_elem = root.find('.//TimeCreated')
+                            if ts_elem is not None:
+                                ts_str = ts_elem.get('SystemTime')
+                        elif path.startswith('EventData.'):
+                            field_name = path.split('.', 1)[1]
+                            data_elem = root.find(f'.//Data[@Name="{field_name}"]')
+                            if data_elem is not None:
+                                ts_str = data_elem.text
+                    except:
+                        continue
+            elif isinstance(event_sample, str) and event_sample.strip().startswith('<'):
+                # Raw XML string
+                try:
+                    root = ET.fromstring(event_sample.strip())
+                    if path == 'TimeCreated':
+                        ts_elem = root.find('.//TimeCreated')
+                        if ts_elem is not None:
+                            ts_str = ts_elem.get('SystemTime')
+                    elif path.startswith('EventData.'):
+                        field_name = path.split('.', 1)[1]
+                        data_elem = root.find(f'.//Data[@Name="{field_name}"]')
+                        if data_elem is not None:
+                            ts_str = data_elem.text
+                except:
+                    continue
+            else:
+                # Dict/JSON
+                ts_str = self._get_nested_value(event_sample, path)
+                
+            if ts_str:
+                try:
+                    # Parse timestamp
+                    if format_type in self.formats:
+                        ts = self.formats[format_type](ts_str)
+                    elif format_type.startswith('%'):
+                        ts = self._parse_custom(ts_str, format_type)
+                    else:
+                        ts = self._parse_auto(ts_str)
+                        
+                    # Calculate shift
+                    if self.target == 'now':
+                        from datetime import timezone
+                        target = datetime.now(timezone.utc)
+                    else:
+                        target = datetime.fromisoformat(self.target)
+                        
+                    # Ensure timezone consistency
+                    if ts.tzinfo is None:
+                        from datetime import timezone
+                        ts = ts.replace(tzinfo=timezone.utc)
+                    if target.tzinfo is None:
+                        from datetime import timezone
+                        target = target.replace(tzinfo=timezone.utc)
+                        
+                    shift_delta = target - ts
+                    break  # Use first valid timestamp found
+                    
+                except Exception as e:
+                    print(f"Warning: Failed to calculate timeshift from {path}: {e}")
+                    continue
+                    
+        # Cache the result
+        if self.cache_shifts:
+            self.shift_cache[dataset_id] = shift_delta
+            
+        return shift_delta
+    
+    def _process_dict_event(self, event: Dict, source_config: Dict, dataset_id: str) -> Dict:
+        """Process dict/JSON event for timeshifting"""
+        shift_delta = self._get_shift_delta(event, source_config, dataset_id)
         if shift_delta == timedelta(0):
             return event
             
@@ -250,7 +345,6 @@ class TimeShifter:
             path = field_config['path']
             format_type = field_config.get('format', 'auto')
             
-            # Get current timestamp
             ts_str = self._get_nested_value(event, path)
             if not ts_str:
                 continue
@@ -284,7 +378,6 @@ class TimeShifter:
                         new_value = new_ts.isoformat()
                     # Preserve nanoseconds format if original had it
                     if '.' in ts_str and len(ts_str.split('.')[1].replace('Z', '')) > 6:
-                        # Add back nanosecond precision (fake it)
                         new_value = new_value.replace('Z', '000Z')
                 else:
                     new_value = new_ts.isoformat()
@@ -296,6 +389,72 @@ class TimeShifter:
                 print(f"Warning: Failed to shift timestamp at {path}: {e}")
                 
         return event
+    
+    def _process_xml_event(self, xml_string: str, source_config: Dict, dataset_id: str) -> str:
+        """Process raw XML string for timeshifting"""
+        shift_delta = self._get_shift_delta(xml_string, source_config, dataset_id)
+        if shift_delta == timedelta(0):
+            return xml_string
+            
+        try:
+            root = ET.fromstring(xml_string.strip())
+            
+            # Apply timeshift to configured fields
+            timeshift_config = source_config.get('timeshift', {})
+            fields = timeshift_config.get('fields', [])
+            
+            for field_config in fields:
+                path = field_config['path']
+                format_type = field_config.get('format', 'auto')
+                
+                if path == 'TimeCreated':
+                    # Handle System/TimeCreated/@SystemTime
+                    timecreated = root.find('.//TimeCreated')
+                    if timecreated is not None:
+                        ts_str = timecreated.get('SystemTime')
+                        if ts_str:
+                            try:
+                                ts = self._parse_auto(ts_str) if format_type == 'auto' else self.formats[format_type](ts_str)
+                                new_ts = ts + shift_delta
+                                new_value = new_ts.isoformat().replace('+00:00', 'Z')
+                                # Handle nanoseconds
+                                if '.' in ts_str and len(ts_str.split('.')[1].replace('Z', '')) > 6:
+                                    new_value = new_value.replace('Z', '000Z')
+                                timecreated.set('SystemTime', new_value)
+                            except Exception as e:
+                                print(f"Warning: Failed to shift XML TimeCreated: {e}")
+                                
+                elif path.startswith('EventData.'):
+                    # Handle EventData fields like UtcTime, CreationUtcTime
+                    field_name = path.split('.', 1)[1]
+                    data_elem = root.find(f'.//Data[@Name="{field_name}"]')
+                    if data_elem is not None and data_elem.text:
+                        try:
+                            if format_type in self.formats:
+                                ts = self.formats[format_type](data_elem.text)
+                            elif format_type.startswith('%'):
+                                ts = self._parse_custom(data_elem.text, format_type)
+                            else:
+                                ts = self._parse_auto(data_elem.text)
+                                
+                            new_ts = ts + shift_delta
+                            
+                            # Format back
+                            if format_type.startswith('%'):
+                                new_value = new_ts.strftime(format_type)
+                            else:
+                                new_value = new_ts.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+                                
+                            data_elem.text = new_value
+                        except Exception as e:
+                            print(f"Warning: Failed to shift XML {field_name}: {e}")
+            
+            # Return modified XML string
+            return ET.tostring(root, encoding='unicode')
+            
+        except Exception as e:
+            print(f"Warning: Failed to process XML string: {e}")
+            return xml_string
     
     def process_windows_xml_event(self, event: Dict, source_config: Dict, dataset_id: str) -> Dict:
         """Special handling for Windows XML events that have been converted to JSON"""
@@ -380,3 +539,103 @@ class TimeShifter:
                     pass
                     
         return event
+    
+    def process_xml_string(self, xml_string: str, source_config: Dict, dataset_id: str) -> str:
+        """Process and timeshift a raw XML string event"""
+        try:
+            # Parse XML
+            root = ET.fromstring(xml_string.strip())
+            
+            # Get or calculate shift delta 
+            if self.cache_shifts:
+                if dataset_id not in self.shift_cache:
+                    # Calculate shift from first timestamp found
+                    timecreated = root.find('.//TimeCreated')
+                    if timecreated is not None:
+                        ts_str = timecreated.get('SystemTime')
+                        if ts_str:
+                            try:
+                                ts = self._parse_auto(ts_str)
+                                if self.target == 'now':
+                                    from datetime import timezone
+                                    target = datetime.now(timezone.utc)
+                                else:
+                                    target = datetime.fromisoformat(self.target)
+                                    
+                                if ts.tzinfo is None:
+                                    from datetime import timezone
+                                    ts = ts.replace(tzinfo=timezone.utc)
+                                if target.tzinfo is None:
+                                    from datetime import timezone
+                                    target = target.replace(tzinfo=timezone.utc)
+                                    
+                                self.shift_cache[dataset_id] = target - ts
+                            except Exception as e:
+                                print(f"Warning: Failed to calculate XML timeshift: {e}")
+                                self.shift_cache[dataset_id] = timedelta(0)
+                    else:
+                        self.shift_cache[dataset_id] = timedelta(0)
+                        
+                shift_delta = self.shift_cache[dataset_id]
+            else:
+                shift_delta = timedelta(0)
+                
+            if shift_delta == timedelta(0):
+                return xml_string
+                
+            # Apply timeshift to configured fields
+            timeshift_config = source_config.get('timeshift', {})
+            fields = timeshift_config.get('fields', [])
+            
+            for field_config in fields:
+                path = field_config['path']
+                format_type = field_config.get('format', 'auto')
+                
+                if path == 'TimeCreated':
+                    # Handle System/TimeCreated/@SystemTime
+                    timecreated = root.find('.//TimeCreated')
+                    if timecreated is not None:
+                        ts_str = timecreated.get('SystemTime')
+                        if ts_str:
+                            try:
+                                ts = self._parse_auto(ts_str)
+                                new_ts = ts + shift_delta
+                                new_value = new_ts.isoformat().replace('+00:00', 'Z')
+                                # Handle nanoseconds
+                                if '.' in ts_str and len(ts_str.split('.')[1].replace('Z', '')) > 6:
+                                    new_value = new_value.replace('Z', '000Z')
+                                timecreated.set('SystemTime', new_value)
+                            except Exception as e:
+                                print(f"Warning: Failed to shift XML TimeCreated: {e}")
+                                
+                elif path.startswith('EventData.'):
+                    # Handle EventData fields like UtcTime, CreationUtcTime
+                    field_name = path.split('.', 1)[1]
+                    data_elem = root.find(f'.//Data[@Name="{field_name}"]')
+                    if data_elem is not None and data_elem.text:
+                        try:
+                            if format_type in self.formats:
+                                ts = self.formats[format_type](data_elem.text)
+                            elif format_type.startswith('%'):
+                                ts = self._parse_custom(data_elem.text, format_type)
+                            else:
+                                ts = self._parse_auto(data_elem.text)
+                                
+                            new_ts = ts + shift_delta
+                            
+                            # Format back
+                            if format_type.startswith('%'):
+                                new_value = new_ts.strftime(format_type)
+                            else:
+                                new_value = new_ts.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+                                
+                            data_elem.text = new_value
+                        except Exception as e:
+                            print(f"Warning: Failed to shift XML {field_name}: {e}")
+            
+            # Return modified XML string
+            return ET.tostring(root, encoding='unicode')
+            
+        except Exception as e:
+            print(f"Warning: Failed to process XML string: {e}")
+            return xml_string
