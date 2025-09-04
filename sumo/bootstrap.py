@@ -14,10 +14,12 @@ from datetime import datetime
 
 
 class SumoLogicBootstrap:
-    def __init__(self, config_file: str = 'sumo/config.yaml'):
+    def __init__(self, config_file: str = 'sumo/config.yaml', runtime_file: str = 'sumo/runtime.yaml'):
         """Initialize bootstrap with configuration"""
         self.config_file = config_file
+        self.runtime_file = runtime_file
         self.config = self._load_config()
+        self.runtime_state = self._load_runtime_state()
         self.session = self._create_session()
         self.created_resources = {
             'collector': None,
@@ -28,6 +30,47 @@ class SumoLogicBootstrap:
         """Load configuration from YAML file"""
         with open(self.config_file, 'r') as f:
             return yaml.safe_load(f)
+    
+    def _load_runtime_state(self) -> Dict:
+        """Load runtime state from YAML file if it exists"""
+        if os.path.exists(self.runtime_file):
+            with open(self.runtime_file, 'r') as f:
+                return yaml.safe_load(f) or {}
+        return {
+            'last_updated': None,
+            'collector': {'id': None, 'name': None, 'api_url': None},
+            'sources': {}
+        }
+    
+    def _save_runtime_state(self):
+        """Save runtime state to YAML file"""
+        # Update runtime state with created resources
+        self.runtime_state['last_updated'] = datetime.now().isoformat()
+        
+        if self.created_resources['collector']:
+            collector_id = self.created_resources['collector']
+            self.runtime_state['collector']['id'] = collector_id
+            self.runtime_state['collector']['name'] = self.config['sumologic']['collector']['name']
+            self.runtime_state['collector']['api_url'] = f"{self.config['sumologic']['base_url']}/collectors/{collector_id}"
+        
+        # Update sources
+        for source_name, source_data in self.created_resources['sources'].items():
+            self.runtime_state['sources'][source_name] = {
+                'id': source_data['id'],
+                'url': source_data['url'],
+                'created_at': source_data.get('created_at', datetime.now().isoformat()),
+                'collector_id': self.created_resources['collector']
+            }
+        
+        # Write runtime state with nice formatting
+        with open(self.runtime_file, 'w') as f:
+            f.write("# Sumo Logic Runtime State\n")
+            f.write("# This file contains runtime information created by bootstrap.py\n")
+            f.write("# It is separate from config.yaml to keep configuration and runtime state distinct\n")
+            f.write("# DO NOT EDIT MANUALLY - this file is managed by bootstrap.py\n\n")
+            yaml.dump(self.runtime_state, f, default_flow_style=False, sort_keys=False)
+            
+        print(f"\n📝 Runtime state saved to: {self.runtime_file}")
             
     def _create_session(self) -> requests.Session:
         """Create authenticated session"""
@@ -218,6 +261,11 @@ class SumoLogicBootstrap:
         print("\n🚀 Starting Sumo Logic Bootstrap for Attack Data POC\n")
         print("=" * 60)
         
+        # Check for existing resources
+        if self._check_existing_resources():
+            print("\n✅ Using existing resources from runtime state")
+            return self.created_resources
+        
         # Create collector
         print("\n📦 Creating Hosted Collector...")
         collector_id = self.create_collector()
@@ -232,102 +280,40 @@ class SumoLogicBootstrap:
             if source:
                 self.created_resources['sources'][source_config['name']] = source
                     
-        # Update config.yaml with runtime information
-        self._update_config_yaml()
+        # Save runtime state instead of updating config
+        self._save_runtime_state()
         
         print("\n" + "=" * 60)
         print(f"\n✅ Bootstrap Complete!")
-        print(f"   Configuration updated in: {self.config_file}")
+        print(f"   Configuration: {self.config_file}")
+        print(f"   Runtime state: {self.runtime_file}")
         print(f"   Collector ID: {collector_id}")
         print(f"   Sources created: {len(self.created_resources['sources'])}")
         
         return self.created_resources
         
-    def _update_config_yaml(self):
-        """Update config.yaml with runtime information while preserving comments"""
-        import re
+    def _check_existing_resources(self) -> bool:
+        """Check if resources already exist in runtime state"""
+        if not self.runtime_state or not self.runtime_state.get('collector', {}).get('id'):
+            return False
+            
+        print(f"\n📌 Found existing resources in {self.runtime_file}:")
+        print(f"   Collector ID: {self.runtime_state['collector']['id']}")
+        print(f"   Collector Name: {self.runtime_state['collector']['name']}")
+        print(f"   Sources: {len(self.runtime_state.get('sources', {}))}")
         
-        # Read the file as text to preserve comments
-        with open(self.config_file, 'r') as f:
-            content = f.read()
-            
-        # Update collector ID if needed
-        collector_id = self.created_resources['collector']
-        if collector_id:
-            # Update or add collector ID
-            id_pattern = r'(\s+id:\s*)(\d+|)([^\n]*)'  
-            if re.search(r'\s+id:', content):
-                content = re.sub(id_pattern, rf'\1{collector_id}\3', content)
-            else:
-                # Add ID after category line
-                content = re.sub(
-                    r'(category:\s*[^\n]+)',
-                    rf'\1\n    id: {collector_id}  # Auto-populated by bootstrap',
-                    content
-                )
-                
-        # Update source runtime fields
-        for source_name, source_data in self.created_resources['sources'].items():
-            # Find the source section
-            source_pattern = rf'(- name:\s*{re.escape(source_name)}[\s\S]*?)(?=- name:|converters:|$)'
-            source_match = re.search(source_pattern, content)
-            
-            if source_match:
-                source_section = source_match.group(1)
-                updated_section = source_section
-                
-                # Update or add source_id (including commented lines)
-                if re.search(r'#?\s*source_id:', source_section):
-                    # Replace commented or uncommented source_id
-                    updated_section = re.sub(
-                        r'(\s+)(#\s*)?source_id:\s*[^\n]*',
-                        rf'\1source_id: {source_data["id"]}',
-                        updated_section
-                    )
-                else:
-                    # Add after conversion line
-                    updated_section = re.sub(
-                        r'(conversion:\s*[^\n]+)',
-                        rf'\1\n        # Runtime fields (populated by bootstrap):\n        source_id: {source_data["id"]}',
-                        updated_section
-                    )
-                    
-                # Update or add ingestion_url (including commented lines)
-                if re.search(r'#?\s*ingestion_url:', source_section):
-                    # Replace commented or uncommented ingestion_url
-                    updated_section = re.sub(
-                        r'(\s+)(#\s*)?ingestion_url:\s*[^\n]*',
-                        rf'\1ingestion_url: {source_data["url"]}',
-                        updated_section
-                    )
-                else:
-                    # Add after source_id
-                    updated_section = re.sub(
-                        r'(source_id:\s*\d+)',
-                        rf'\1\n        ingestion_url: {source_data["url"]}',
-                        updated_section
-                    )
-                    
-                # Replace the source section in content
-                content = content.replace(source_section, updated_section)
-                
-        # Update bootstrap timestamp
-        timestamp = datetime.now().isoformat()
-        if 'bootstrap:' in content:
-            content = re.sub(
-                r'(bootstrap:[\s\S]*?last_updated:\s*)[^\n]+',
-                rf'\g<1>\'{timestamp}\'',
-                content
-            )
-        else:
-            # Add bootstrap section at the end
-            content += f"\n# Bootstrap metadata (auto-populated by bootstrap.py)\nbootstrap:\n  last_updated: '{timestamp}'\n"
-            
-        # Write back to file
-        with open(self.config_file, 'w') as f:
-            f.write(content)
-            
-        print(f"   Configuration updated: {self.config_file}")
+        response = input("\n   Use existing resources? (y/n): ").strip().lower()
+        if response == 'y':
+            # Load existing resources
+            self.created_resources['collector'] = self.runtime_state['collector']['id']
+            for name, data in self.runtime_state.get('sources', {}).items():
+                self.created_resources['sources'][name] = {
+                    'id': data['id'],
+                    'url': data['url']
+                }
+            return True
+        return False
+    
             
     def cleanup(self):
         """Remove created resources (for testing)"""
@@ -353,9 +339,10 @@ def main():
     parser = argparse.ArgumentParser(description='Bootstrap Sumo Logic for Attack Data POC')
     parser.add_argument('--cleanup', action='store_true', help='Remove created resources')
     parser.add_argument('-c', '--config', default='sumo/config.yaml', help='Config file path')
+    parser.add_argument('-r', '--runtime', default='sumo/runtime.yaml', help='Runtime state file path')
     args = parser.parse_args()
     
-    bootstrap = SumoLogicBootstrap(args.config)
+    bootstrap = SumoLogicBootstrap(args.config, args.runtime)
     
     if args.cleanup:
         bootstrap.cleanup()

@@ -72,9 +72,12 @@ class GitLFSHandler:
 class SumoReplay:
     """Replay Attack Data logs to Sumo Logic"""
     
-    def __init__(self, config_file: str = 'sumo/config.yaml'):
-        """Initialize with configuration"""
+    def __init__(self, config_file: str = 'sumo/config.yaml', runtime_file: str = 'sumo/runtime.yaml'):
+        """Initialize with configuration and runtime state"""
+        self.config_file = config_file
+        self.runtime_file = runtime_file
         self.config = self._load_config(config_file)
+        self.runtime = self._load_runtime_state(runtime_file)
         self.lfs_handler = GitLFSHandler()
         self.stats = {
             'files_processed': 0,
@@ -84,7 +87,7 @@ class SumoReplay:
             'start_time': time.time()
         }
         
-        # Build sourcetype to source mapping
+        # Build sourcetype to source mapping from both config and runtime
         self.sourcetype_map = self._build_sourcetype_map()
         
         # Initialize time shifter
@@ -99,18 +102,34 @@ class SumoReplay:
             
         with open(config_file, 'r') as f:
             return yaml.safe_load(f)
+    
+    def _load_runtime_state(self, runtime_file: str) -> Dict:
+        """Load runtime state from runtime.yaml"""
+        if not Path(runtime_file).exists():
+            print(f"⚠️  Runtime state file not found: {runtime_file}")
+            print("   Run 'python sumo/bootstrap.py' to create resources")
+            return {}
+            
+        with open(runtime_file, 'r') as f:
+            return yaml.safe_load(f) or {}
             
     def _build_sourcetype_map(self) -> Dict[str, Dict]:
-        """Build mapping of sourcetype to endpoint info"""
+        """Build mapping of sourcetype to endpoint info from config and runtime state"""
         mapping = {}
         
         # Build from collector.sources in config
         sources = self.config.get('sumologic', {}).get('collector', {}).get('sources', [])
+        runtime_sources = self.runtime.get('sources', {})
+        
         for source in sources:
-            # Check if source has been bootstrapped
-            ingestion_url = source.get('ingestion_url')
+            source_name = source['name']
+            
+            # Get ingestion URL from runtime state
+            runtime_info = runtime_sources.get(source_name, {})
+            ingestion_url = runtime_info.get('url')
+            
             if not ingestion_url:
-                print(f"  ⚠️  No ingestion URL for {source['name']} - run bootstrap first")
+                print(f"  ⚠️  No ingestion URL for {source_name} - run bootstrap first")
                 continue
                 
             # Map each sourcetype to this source
@@ -443,6 +462,11 @@ def main():
         help='Configuration file (default: sumo/config.yaml)'
     )
     parser.add_argument(
+        '-r', '--runtime',
+        default='sumo/runtime.yaml',
+        help='Runtime state file (default: sumo/runtime.yaml)'
+    )
+    parser.add_argument(
         '-d', '--dry-run',
         action='store_true',
         help='Show what would be sent without sending'
@@ -476,7 +500,7 @@ def main():
             )
             
     # Initialize replay
-    replay = SumoReplay(args.config)
+    replay = SumoReplay(args.config, args.runtime)
     
     # Override timeshift if --no-timeshift flag is set
     if args.no_timeshift:

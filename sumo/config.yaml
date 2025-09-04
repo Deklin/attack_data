@@ -31,9 +31,6 @@ sumologic:
         batch_size: 50
         format: XML
         conversion: xml_to_json
-        # Runtime fields (populated by bootstrap):
-        source_id: 117668027
-        ingestion_url: https://stag-endpoint2-events.sumologic.net/receiver/v1/http/ZaVnC4dhaV3A_qmAQtpJpTHUmpxUX6todVJmJ4H2R2qcbpIe08uqmbSgNOLC6k9DFXIt4nQPpb1rb0aFLO9j1IJrVH2xUn4vDQZMhW7e5h7EP-2br-Ce9g==
         # Splunk sourcetype mappings
         sourcetype_mappings:
           - XmlWinEventLog
@@ -58,9 +55,6 @@ sumologic:
         batch_size: 50
         format: JSON
         conversion: none
-        # Runtime fields (populated by bootstrap):
-        source_id: 117668028
-        ingestion_url: https://stag-endpoint2-events.sumologic.net/receiver/v1/http/ZaVnC4dhaV1Ok5YF7tgsDCgYouo5681NjrQNtqejkzzFcN4R7z0u9lMYC2M3-CyoJ-1uSZArIMZ2eQAvWbK7G-Nlw3UBV_SmNCaHrR2Aq9At7_-AX-vruQ==
         # Splunk sourcetype mappings
         sourcetype_mappings:
           - crowdstrike:events:sensor
@@ -81,9 +75,6 @@ sumologic:
         batch_size: 100
         format: JSON
         conversion: none
-        # Runtime fields (populated by bootstrap):
-        source_id: 117668539
-        ingestion_url: https://stag-endpoint2-events.sumologic.net/receiver/v1/http/ZaVnC4dhaV1Pvc-Qmp7xdgm_EJJswJc-hV-qAIuTNgO2nJqNQ5T8UMZfwIUR4hKWH-b88UOFWKDukcAZ1UE7VH1xwx7ZpXlXTxbUNj09XA6f6lM_tk1F1Q==
         # Splunk sourcetype mappings
         sourcetype_mappings:
           - aws:cloudtrail
@@ -109,9 +100,6 @@ sumologic:
         batch_size: 100
         format: JSON
         conversion: none
-        # Runtime fields (populated by bootstrap):
-        source_id: 117669049
-        ingestion_url: https://stag-endpoint2-events.sumologic.net/receiver/v1/http/ZaVnC4dhaV1TYbfRUpadchv5Dp8aXH-5Qhq09y1SB0jMos1LIqAfcmN-lUHkHnElyGqANabrEq5fTO9Oqrv1ZB72OE-QAl0PiMkJHz6Fp6iYFMUWBrrd7w==
         # Splunk sourcetype mappings
         sourcetype_mappings:
           - OktaIM2:log
