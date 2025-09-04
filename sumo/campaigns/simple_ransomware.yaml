@@ -13,9 +13,11 @@ campaign:
   entities:
     computers:
       original:
-        - "win-dc-469.attackrange.local"
-        - "win-host-mhaag-attack-range-622"
-        - "ar-win-"
+        - "win-dc-262.attackrange.local"
+        - "win-dc-807.attackrange.local"  
+        - "win-dc-877.attackrange.local"
+        - "win-host-847.attackrange.local"
+        - "ar-win"
       replacement: "WORKSTATION-01"
 
     users:

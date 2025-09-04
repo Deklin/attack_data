@@ -25,7 +25,7 @@ sumologic:
     sources:
       # Windows Events Source
       - name: Windows-Events
-        description: Windows Event Logs in JSON format
+        description: Windows Event Logs in XML format
         category: csiem/attack_data/windows
         parser_path: /Parsers/System/Microsoft/Windows-XML
         batch_size: 50
