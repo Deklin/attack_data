@@ -11,6 +11,7 @@ campaign:
     duration_hours: 1 # Just 1 hour
 
   entities:
+    # Comprehensive computer name mapping
     computers:
       original:
         - "win-dc-262.attackrange.local"
@@ -20,15 +21,23 @@ campaign:
         - "ar-win"
       replacement: "WORKSTATION-01"
 
+    # User account mapping
     users:
       original:
         - "ATTACKRANGE\\Administrator"
+        - "NT AUTHORITY\\SYSTEM"
       replacement: "CORP\\bob.jones"
 
+    # Network IP mapping - use full IPs for consistency
     ips:
       original:
-        - "10.0.1"
-      replacement: "172.16.10"
+        - "10.0.1.14"        # Windows Sysmon internal IP
+        - "10.0.1.12"        # Windows Sysmon internal IP  
+        - "10.0.1.15"        # Windows Sysmon internal IP
+        - "35.157.24.242"    # CrowdStrike agent IP
+        - "3.121.25.25"      # CrowdStrike agent IP  
+        - "3.120.245.220"    # CrowdStrike agent IP
+      replacement: "172.16.10.100"  # Full IP for consistency
 
   stages:
     # Stage 1: Initial Download

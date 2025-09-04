@@ -261,13 +261,16 @@ class CampaignRunner:
             self.campaign_config['campaign'].get('entities', {})
         )
         
+        # Load source configs for proper timeshift configuration
+        self.source_configs, self.sourcetype_to_source = self._load_source_configs()
+        
         timeshift_config = {
             'enabled': True,
             'mode': 'relative',
             'target': 'now',
             'cache_shifts': False  # Don't cache across techniques
         }
-        self.time_shifter = TimeShifter(timeshift_config)
+        self.fallback_time_shifter = TimeShifter(timeshift_config)
         
         self.timeline = CampaignTimeline()
         self.time_compression = 1.0  # Will be calculated based on duration_hours if specified
@@ -284,6 +287,30 @@ class CampaignRunner:
         """Load campaign configuration from YAML"""
         with open(campaign_file, 'r') as f:
             return yaml.safe_load(f)
+            
+    def _load_source_configs(self) -> Tuple[Dict, Dict]:
+        """Load source configurations from config.yaml for timeshift"""
+        try:
+            with open('sumo/config/config.yaml', 'r') as f:
+                config = yaml.safe_load(f)
+        except FileNotFoundError:
+            print("⚠️  Warning: sumo/config/config.yaml not found, using fallback timeshift")
+            return {}, {}
+            
+        # Build source configs and sourcetype mapping
+        source_configs = {}
+        sourcetype_to_source = {}
+        
+        sources = config.get('sumologic', {}).get('collector', {}).get('sources', [])
+        for source in sources:
+            source_name = source['name']
+            source_configs[source_name] = source
+            
+            # Map sourcetypes to source for timeshift lookup
+            for sourcetype in source.get('sourcetype_mappings', []):
+                sourcetype_to_source[sourcetype] = source_name
+                
+        return source_configs, sourcetype_to_source
             
     def run_campaign(self) -> str:
         """Execute the complete campaign"""
@@ -660,10 +687,56 @@ class CampaignRunner:
         
         with open(output_file, 'w') as f:
             for event in timeline:
+                # Apply timeshift to event content using source config
+                raw_output = event.to_output()
+                
+                # Get timeshift config for this sourcetype
+                source_name = self.sourcetype_to_source.get(event.source_type)
+                if source_name and source_name in self.source_configs:
+                    source_config = self.source_configs[source_name]
+                    source_format = source_config.get('format', 'JSON').upper()
+                    
+                    # Apply timeshift based on source format from config
+                    if source_format == 'XML':
+                        # XML event - wrap for timeshifter
+                        event_dict = {'_raw': raw_output}
+                    elif source_format == 'JSON':
+                        # JSON event - parse or wrap
+                        try:
+                            event_dict = json.loads(raw_output)
+                        except:
+                            event_dict = {'_raw': raw_output}
+                    else:
+                        # Unknown format - treat as raw text
+                        event_dict = {'_raw': raw_output}
+                    
+                    # Apply timeshift using source-specific config
+                    content_time_shifter = TimeShifter({
+                        'enabled': True,
+                        'mode': 'relative',
+                        'target': 'now',
+                        'cache_shifts': False
+                    })
+                    
+                    shifted_event = content_time_shifter.process_event(
+                        event_dict,
+                        source_config,
+                        f"campaign-{event.source_type}"
+                    )
+                    
+                    # Extract final output
+                    if '_raw' in shifted_event:
+                        final_raw = shifted_event['_raw']
+                    else:
+                        final_raw = json.dumps(shifted_event)
+                else:
+                    # No source config - use as-is
+                    final_raw = raw_output
+                
                 # Create a wrapper with sourcetype metadata for proper routing
                 output_line = {
-                    '_sourcetype': event.source_type,  # Preserve the sourcetype
-                    '_raw': event.to_output()  # The actual event data
+                    '_sourcetype': event.source_type,
+                    '_raw': final_raw
                 }
                 f.write(json.dumps(output_line) + '\n')
                 
@@ -748,11 +821,13 @@ class CampaignRunner:
         sourcetype_to_source = {}
         source_configs = {}
         
-        # Get sources from the right location in config
+        # Get sources from the correct location in config.yaml
         sources = main_config.get('sumologic', {}).get('collector', {}).get('sources', [])
         if not sources:
-            # Try alternate location
+            # Try alternate location  
             sources = main_config.get('bootstrap', {}).get('sources', [])
+            
+        print(f"  📊 Loaded {len(sources)} source configurations for timeshift")
             
         for source in sources:
             source_configs[source['name']] = source
@@ -760,18 +835,12 @@ class CampaignRunner:
             for sourcetype in source.get('sourcetype_mappings', []):
                 sourcetype_to_source[sourcetype] = source['name']
             
-        # Initialize timeshifter for final Sumo ingestion
-        # This will shift all events to end at "now" while preserving gaps
-        time_shifter = TimeShifter({
-            'enabled': True,
-            'mode': 'relative', 
-            'target': 'now',
-            'preserve_gaps': True
-        })
-        
         # Load and group events by source using sourcetype mapping
+        # Events should already be timeshifted in JSONL
         events_by_source = {}
         unknown_sourcetypes = set()
+        
+        print("  📋 Reading events from JSONL (already timeshifted)")
         
         with open(output_file, 'r') as f:
             for line in f:
@@ -812,43 +881,9 @@ class CampaignRunner:
                 if source not in events_by_source:
                     events_by_source[source] = []
                 
-                # Apply timeshift to the raw event
-                # For XML, wrap in dict temporarily for timeshifter
-                if raw_event.startswith('<'):
-                    # XML event
-                    event_dict = {'_raw': raw_event}
-                else:
-                    # JSON event - parse for timeshift
-                    try:
-                        event_dict = json.loads(raw_event)
-                    except:
-                        # If can't parse, keep as raw
-                        event_dict = {'_raw': raw_event}
-                
-                # Get source config
-                source_config = source_configs.get(source, {
-                    'timeshift': {
-                        'fields': [
-                            {'path': 'eventTime', 'format': 'auto'},
-                            {'path': 'TimeCreated', 'format': 'auto'}
-                        ]
-                    }
-                })
-                
-                # Apply timeshift
-                shifted_event = time_shifter.process_event(
-                    event_dict,
-                    source_config,
-                    f"campaign-{source}"
-                )
-                
-                # Convert back to raw string for sending
-                if '_raw' in shifted_event:
-                    final_event = shifted_event['_raw']
-                else:
-                    final_event = json.dumps(shifted_event)
-                    
-                events_by_source[source].append(final_event)
+                # Events are already timeshifted and entity-normalized in JSONL
+                # Just add to appropriate source group
+                events_by_source[source].append(raw_event)
         
         # Report unknown sourcetypes
         if unknown_sourcetypes:

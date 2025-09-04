@@ -63,8 +63,8 @@ class TestTimeShifter(unittest.TestCase):
         source_config = {
             "timeshift": {
                 "fields": [
-                    {"path": "TimeCreated", "format": "auto"},
-                    {"path": "EventData.UtcTime", "format": "%Y-%m-%d %H:%M:%S.%f"}
+                    {"path": ".//TimeCreated/@SystemTime", "format": "auto"},
+                    {"path": ".//Data[@Name='UtcTime']/text()", "format": "%Y-%m-%d %H:%M:%S.%f"}
                 ]
             }
         }
@@ -98,8 +98,8 @@ class TestTimeShifter(unittest.TestCase):
         source_config = {
             "timeshift": {
                 "fields": [
-                    {"path": "TimeCreated", "format": "auto"},
-                    {"path": "EventData.UtcTime", "format": "%Y-%m-%d %H:%M:%S.%f"}
+                    {"path": ".//TimeCreated/@SystemTime", "format": "auto"},
+                    {"path": ".//Data[@Name='UtcTime']/text()", "format": "%Y-%m-%d %H:%M:%S.%f"}
                 ]
             }
         }
@@ -117,6 +117,44 @@ class TestTimeShifter(unittest.TestCase):
         
         timecreated = root.find('.//TimeCreated')
         system_time = timecreated.get('SystemTime')
+        
+        # Should be shifted to recent time (2025, not 2021)
+        self.assertTrue(system_time.startswith('2025'))
+        
+    def test_windows_xml_with_namespace_timeshift(self):
+        """Test timeshifting Windows XML events with namespace"""
+        xml_event = '''<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><System><Provider Name="Microsoft-Windows-Sysmon" Guid="{5770385F-C22A-43E0-BF4C-06F5698FFBD9}"/><EventID>23</EventID><TimeCreated SystemTime="2021-03-30T16:25:26.837332700Z"/></System><EventData><Data Name="UtcTime">2021-03-30 16:25:26.834</Data></EventData></Event>'''
+        
+        source_config = {
+            "timeshift": {
+                "fields": [
+                    {"path": ".//{http://schemas.microsoft.com/win/2004/08/events/event}TimeCreated/@SystemTime", "format": "auto"},
+                    {"path": ".//{http://schemas.microsoft.com/win/2004/08/events/event}Data[@Name='UtcTime']/text()", "format": "%Y-%m-%d %H:%M:%S.%f"}
+                ]
+            }
+        }
+        
+        # Process XML event with namespace
+        result = self.shifter.process_event(xml_event, source_config, "test-windows-xml")
+        
+        # Verify it's still XML and timestamps were shifted
+        self.assertIsInstance(result, str)
+        self.assertTrue('<Event' in result or 'Event' in result)
+        
+        # Parse the result to verify timestamps (should handle namespace prefixes)
+        import xml.etree.ElementTree as ET
+        root = ET.fromstring(result)
+        
+        # Find TimeCreated element (may have namespace prefix)
+        timecreated = None
+        for elem in root.iter():
+            if elem.tag.endswith('}TimeCreated') or elem.tag == 'TimeCreated':
+                timecreated = elem
+                break
+                
+        self.assertIsNotNone(timecreated, "TimeCreated element not found")
+        system_time = timecreated.get('SystemTime')
+        self.assertIsNotNone(system_time, "SystemTime attribute not found")
         
         # Should be shifted to recent time (2025, not 2021)
         self.assertTrue(system_time.startswith('2025'))

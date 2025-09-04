@@ -128,6 +128,51 @@ class TimeShifter:
                 
         return None
     
+    def _extract_xpath_value(self, root: ET.Element, xpath: str) -> Optional[str]:
+        """Extract value from XML using XPath expression"""
+        try:
+            if xpath.endswith('/text()'):
+                # Text content XPath
+                elements = root.findall(xpath[:-7])  # Remove /text()
+                if elements:
+                    return elements[0].text
+            elif '@' in xpath:
+                # Attribute XPath
+                attr_path, attr_name = xpath.rsplit('/@', 1)
+                elements = root.findall(attr_path)
+                if elements:
+                    return elements[0].get(attr_name)
+            else:
+                # Element XPath
+                elements = root.findall(xpath)
+                if elements:
+                    return elements[0].text
+        except Exception as e:
+            print(f"Warning: XPath extraction failed for '{xpath}': {e}")
+        return None
+    
+    def _set_xpath_value(self, root: ET.Element, xpath: str, value: str):
+        """Set value in XML using XPath expression"""
+        try:
+            if xpath.endswith('/text()'):
+                # Text content XPath
+                elements = root.findall(xpath[:-7])  # Remove /text()
+                if elements:
+                    elements[0].text = value
+            elif '@' in xpath:
+                # Attribute XPath
+                attr_path, attr_name = xpath.rsplit('/@', 1)
+                elements = root.findall(attr_path)
+                if elements:
+                    elements[0].set(attr_name, value)
+            else:
+                # Element XPath
+                elements = root.findall(xpath)
+                if elements:
+                    elements[0].text = value
+        except Exception as e:
+            print(f"Warning: XPath set failed for '{xpath}': {e}")
+    
     def _set_nested_value(self, data: Union[Dict, ET.Element], path: str, value: str):
         """Set value in nested path in dict or XML element"""
         # Handle XML attributes
@@ -263,31 +308,16 @@ class TimeShifter:
                 if isinstance(xml_string, str) and xml_string.strip().startswith('<'):
                     try:
                         root = ET.fromstring(xml_string.strip())
-                        if path == 'TimeCreated':
-                            ts_elem = root.find('.//TimeCreated')
-                            if ts_elem is not None:
-                                ts_str = ts_elem.get('SystemTime')
-                        elif path.startswith('EventData.'):
-                            field_name = path.split('.', 1)[1]
-                            data_elem = root.find(f'.//Data[@Name="{field_name}"]')
-                            if data_elem is not None:
-                                ts_str = data_elem.text
-                    except:
+                        # Use XPath from config for XML parsing
+                        ts_str = self._extract_xpath_value(root, path)
+                    except Exception as e:
                         continue
             elif isinstance(event_sample, str) and event_sample.strip().startswith('<'):
-                # Raw XML string
+                # Raw XML string - use XPath from config
                 try:
                     root = ET.fromstring(event_sample.strip())
-                    if path == 'TimeCreated':
-                        ts_elem = root.find('.//TimeCreated')
-                        if ts_elem is not None:
-                            ts_str = ts_elem.get('SystemTime')
-                    elif path.startswith('EventData.'):
-                        field_name = path.split('.', 1)[1]
-                        data_elem = root.find(f'.//Data[@Name="{field_name}"]')
-                        if data_elem is not None:
-                            ts_str = data_elem.text
-                except:
+                    ts_str = self._extract_xpath_value(root, path)
+                except Exception as e:
                     continue
             else:
                 # Dict/JSON
@@ -399,58 +429,63 @@ class TimeShifter:
         try:
             root = ET.fromstring(xml_string.strip())
             
-            # Apply timeshift to configured fields
+            # Apply timeshift to configured fields using XPath
             timeshift_config = source_config.get('timeshift', {})
             fields = timeshift_config.get('fields', [])
             
             for field_config in fields:
-                path = field_config['path']
+                xpath = field_config['path']
                 format_type = field_config.get('format', 'auto')
                 
-                if path == 'TimeCreated':
-                    # Handle System/TimeCreated/@SystemTime
-                    timecreated = root.find('.//TimeCreated')
-                    if timecreated is not None:
-                        ts_str = timecreated.get('SystemTime')
-                        if ts_str:
-                            try:
-                                ts = self._parse_auto(ts_str) if format_type == 'auto' else self.formats[format_type](ts_str)
-                                new_ts = ts + shift_delta
-                                new_value = new_ts.isoformat().replace('+00:00', 'Z')
-                                # Handle nanoseconds
-                                if '.' in ts_str and len(ts_str.split('.')[1].replace('Z', '')) > 6:
-                                    new_value = new_value.replace('Z', '000Z')
-                                timecreated.set('SystemTime', new_value)
-                            except Exception as e:
-                                print(f"Warning: Failed to shift XML TimeCreated: {e}")
-                                
-                elif path.startswith('EventData.'):
-                    # Handle EventData fields like UtcTime, CreationUtcTime
-                    field_name = path.split('.', 1)[1]
-                    data_elem = root.find(f'.//Data[@Name="{field_name}"]')
-                    if data_elem is not None and data_elem.text:
-                        try:
-                            if format_type in self.formats:
-                                ts = self.formats[format_type](data_elem.text)
-                            elif format_type.startswith('%'):
-                                ts = self._parse_custom(data_elem.text, format_type)
-                            else:
-                                ts = self._parse_auto(data_elem.text)
-                                
-                            new_ts = ts + shift_delta
-                            
-                            # Format back
-                            if format_type.startswith('%'):
-                                new_value = new_ts.strftime(format_type)
-                            else:
-                                new_value = new_ts.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
-                                
-                            data_elem.text = new_value
-                        except Exception as e:
-                            print(f"Warning: Failed to shift XML {field_name}: {e}")
+                # Get current timestamp value
+                ts_str = self._extract_xpath_value(root, xpath)
+                if not ts_str:
+                    continue
+                    
+                try:
+                    # Parse timestamp
+                    if format_type in self.formats:
+                        ts = self.formats[format_type](ts_str)
+                    elif format_type.startswith('%'):
+                        ts = self._parse_custom(ts_str, format_type)
+                    else:
+                        ts = self._parse_auto(ts_str)
+                        
+                    new_ts = ts + shift_delta
+                    
+                    # Format new timestamp
+                    if format_type.startswith('%'):
+                        new_value = new_ts.strftime(format_type)
+                    elif format_type == 'auto':
+                        new_value = new_ts.isoformat().replace('+00:00', 'Z')
+                        # Handle nanoseconds for Windows Events
+                        if '.' in ts_str and len(ts_str.split('.')[1].replace('Z', '')) > 6:
+                            new_value = new_value.replace('Z', '000Z')
+                    else:
+                        new_value = new_ts.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+                    
+                    # Update the XML element
+                    self._set_xpath_value(root, xpath, new_value)
+                    
+                except Exception as e:
+                    print(f"Warning: Failed to shift XML timestamp at '{xpath}': {e}")
             
-            # Return modified XML string
-            return ET.tostring(root, encoding='unicode')
+            # Return modified XML string, preserving original namespace format
+            result_xml = ET.tostring(root, encoding='unicode')
+            
+            # Fix namespace prefix issue - convert ns0: back to default namespace
+            if 'ns0:' in result_xml and 'xmlns:ns0=' in result_xml:
+                # Extract the namespace URI
+                import re
+                ns_match = re.search(r'xmlns:ns0="([^"]*)"', result_xml)
+                if ns_match:
+                    namespace_uri = ns_match.group(1)
+                    # Replace ns0: prefixes with default namespace
+                    result_xml = result_xml.replace(f'<ns0:', '<')
+                    result_xml = result_xml.replace(f'</ns0:', '</')
+                    result_xml = result_xml.replace(f'xmlns:ns0="{namespace_uri}"', f'xmlns="{namespace_uri}"')
+            
+            return result_xml
             
         except Exception as e:
             print(f"Warning: Failed to process XML string: {e}")
@@ -633,8 +668,22 @@ class TimeShifter:
                         except Exception as e:
                             print(f"Warning: Failed to shift XML {field_name}: {e}")
             
-            # Return modified XML string
-            return ET.tostring(root, encoding='unicode')
+            # Return modified XML string, preserving original namespace format
+            result_xml = ET.tostring(root, encoding='unicode')
+            
+            # Fix namespace prefix issue - convert ns0: back to default namespace
+            if 'ns0:' in result_xml and 'xmlns:ns0=' in result_xml:
+                # Extract the namespace URI
+                import re
+                ns_match = re.search(r'xmlns:ns0="([^"]*)"', result_xml)
+                if ns_match:
+                    namespace_uri = ns_match.group(1)
+                    # Replace ns0: prefixes with default namespace
+                    result_xml = result_xml.replace(f'<ns0:', '<')
+                    result_xml = result_xml.replace(f'</ns0:', '</')
+                    result_xml = result_xml.replace(f'xmlns:ns0="{namespace_uri}"', f'xmlns="{namespace_uri}"')
+            
+            return result_xml
             
         except Exception as e:
             print(f"Warning: Failed to process XML string: {e}")

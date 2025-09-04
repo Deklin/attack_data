@@ -50,11 +50,11 @@ sumologic:
         # Timeshift configuration for Windows events
         timeshift:
           fields:
-            - path: "TimeCreated" # System timestamp from XML
+            - path: ".//{http://schemas.microsoft.com/win/2004/08/events/event}TimeCreated/@SystemTime" # XPath to System timestamp
               format: "auto" # Auto-detect ISO8601 variant
-            - path: "EventData.UtcTime" # Sysmon event time
+            - path: ".//{http://schemas.microsoft.com/win/2004/08/events/event}Data[@Name='UtcTime']/text()" # XPath to Sysmon event time
               format: "%Y-%m-%d %H:%M:%S.%f"
-            - path: "EventData.CreationUtcTime" # File creation times
+            - path: ".//{http://schemas.microsoft.com/win/2004/08/events/event}Data[@Name='CreationUtcTime']/text()" # XPath to file creation times
               format: "%Y-%m-%d %H:%M:%S.%f"
 
       # CrowdStrike Falcon Source
