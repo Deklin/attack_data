@@ -874,15 +874,30 @@ class CampaignRunner:
             for i in range(0, len(source_events), batch_size):
                 batch = source_events[i:i+batch_size]
                 
-                # Events are already raw strings (XML or JSON)
-                # Just join them with newlines
-                payload = '\n'.join(batch)
+                # Determine if this is XML or JSON based on first event
+                is_xml = batch[0].strip().startswith('<')
                 
-                # Set content type based on source
-                if 'Windows' in source_name or 'Linux-Sysmon' in source_name:
-                    content_type = 'text/plain'  # XML
+                if is_xml:
+                    # XML events - send as raw XML with newlines
+                    payload = '\n'.join(batch)
+                    content_type = 'text/plain'
                 else:
-                    content_type = 'application/json'  # JSON
+                    # JSON events - ensure they're proper NDJSON
+                    # Parse and re-dump to ensure valid JSON on each line
+                    json_lines = []
+                    for event_str in batch:
+                        try:
+                            # Parse and re-dump to ensure valid JSON
+                            if event_str.strip():
+                                event_obj = json.loads(event_str)
+                                json_lines.append(json.dumps(event_obj))
+                        except json.JSONDecodeError:
+                            # If not valid JSON, keep as-is
+                            json_lines.append(event_str)
+                    
+                    # Send as newline-delimited JSON
+                    payload = '\n'.join(json_lines)
+                    content_type = 'text/plain'  # NDJSON uses text/plain
                 
                 # Add headers for CSIEM
                 headers = {

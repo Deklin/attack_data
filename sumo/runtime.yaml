@@ -3,7 +3,7 @@
 # It is separate from config.yaml to keep configuration and runtime state distinct
 # DO NOT EDIT MANUALLY - this file is managed by bootstrap.py
 
-last_updated: '2025-09-04T14:13:02.051661'
+last_updated: '2025-09-04T17:05:34.206516'
 collector:
   id: 113314659
   name: Splunk-Attack-Data-POC
@@ -12,35 +12,40 @@ sources:
   Windows-Events:
     id: 117668027
     url: https://stag-endpoint2-events.sumologic.net/receiver/v1/http/ZaVnC4dhaV3A_qmAQtpJpTHUmpxUX6todVJmJ4H2R2qcbpIe08uqmbSgNOLC6k9DFXIt4nQPpb1rb0aFLO9j1IJrVH2xUn4vDQZMhW7e5h7EP-2br-Ce9g==
-    created_at: '2025-09-04T14:13:02.051684'
+    created_at: '2025-09-04T17:05:34.206550'
     collector_id: 113314659
   CrowdStrike-Falcon:
     id: 117668028
     url: https://stag-endpoint2-events.sumologic.net/receiver/v1/http/ZaVnC4dhaV1Ok5YF7tgsDCgYouo5681NjrQNtqejkzzFcN4R7z0u9lMYC2M3-CyoJ-1uSZArIMZ2eQAvWbK7G-Nlw3UBV_SmNCaHrR2Aq9At7_-AX-vruQ==
-    created_at: '2025-09-04T14:13:02.051691'
+    created_at: '2025-09-04T17:05:34.206557'
     collector_id: 113314659
   AWS-CloudTrail:
     id: 117668539
     url: https://stag-endpoint2-events.sumologic.net/receiver/v1/http/ZaVnC4dhaV1Pvc-Qmp7xdgm_EJJswJc-hV-qAIuTNgO2nJqNQ5T8UMZfwIUR4hKWH-b88UOFWKDukcAZ1UE7VH1xwx7ZpXlXTxbUNj09XA6f6lM_tk1F1Q==
-    created_at: '2025-09-04T14:13:02.051695'
+    created_at: '2025-09-04T17:05:34.206561'
     collector_id: 113314659
   Okta-Events:
     id: 117669049
     url: https://stag-endpoint2-events.sumologic.net/receiver/v1/http/ZaVnC4dhaV1TYbfRUpadchv5Dp8aXH-5Qhq09y1SB0jMos1LIqAfcmN-lUHkHnElyGqANabrEq5fTO9Oqrv1ZB72OE-QAl0PiMkJHz6Fp6iYFMUWBrrd7w==
-    created_at: '2025-09-04T14:13:02.051698'
+    created_at: '2025-09-04T17:05:34.206564'
     collector_id: 113314659
   Azure-AD:
     id: 117670351
     url: https://stag-endpoint2-events.sumologic.net/receiver/v1/http/ZaVnC4dhaV2h_X8hP59PqWuTcYOoTo_q5wKXF4ZBhKllSdmo4--yVttlmO31Y_hZvMFyD7RhUYNJoZ585izK_YtUHoGtEK4i01VKQecKIT_KpCteig8hkw==
-    created_at: '2025-09-04T14:13:02.051701'
+    created_at: '2025-09-04T17:05:34.206566'
     collector_id: 113314659
   Office365-Management:
     id: 117670352
     url: https://stag-endpoint2-events.sumologic.net/receiver/v1/http/ZaVnC4dhaV1fnLR5PuzcYs4IIhQ9yukc_9jPWsWt_LUDwoo_sSCsBmt-pAvZFe-WJFuBCZDNjW2eM4lOHw5BVhmvKBFCk7koMfnAlOr1z-x-Gta1fptsUw==
-    created_at: '2025-09-04T14:13:02.051703'
+    created_at: '2025-09-04T17:05:34.206569'
     collector_id: 113314659
   Linux-Sysmon:
     id: 117670504
     url: https://stag-endpoint2-events.sumologic.net/receiver/v1/http/ZaVnC4dhaV2PCpyP0H4wWqtiJLRBe83dEdYU3AWbPlM2rtpC3O_MN4yd4_Xpb7szg2dCSdBcIX1RqC3fAdPfYHjAAmydUxaVqeHT5xz_mO80qOeNVV_Yig==
-    created_at: '2025-09-04T14:13:02.051706'
+    created_at: '2025-09-04T17:05:34.206573'
+    collector_id: 113314659
+  Zeek-Network:
+    id: 117671980
+    url: https://stag-endpoint2-events.sumologic.net/receiver/v1/http/ZaVnC4dhaV1rspg0eLW8TgcRypoDLyLJJ1F1E-iI_r7hKhhAE43L9OgzkawbsV7ryf5rK69Ip1bu-iKetNog2uoAXFWp6vwpKqGe8F4pjcBWozoZB2YM_A==
+    created_at: '2025-09-04T17:05:34.206571'
     collector_id: 113314659
