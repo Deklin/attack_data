@@ -113,6 +113,68 @@ pip install -r bin/requirements.txt
 
 See a quick demo 📺 of this process [here](https://www.youtube.com/watch?v=41NAG0zGg40).
 
+## Sumo Logic Integration 🔷
+
+Attack Data now includes comprehensive Sumo Logic support for replaying attack datasets into Sumo Logic Cloud SIEM.
+
+### Quick Start with SumoCtl
+
+SumoCtl is a kubectl-style terminal UI for browsing and replaying attack datasets:
+
+```bash
+# Interactive UI to browse all datasets and campaigns
+./sumo/sumoctl
+
+# Dry-run mode (preview without sending)
+./sumo/sumoctl --dry-run
+
+# Quick list of available resources
+./sumo/sumoctl --quick
+```
+
+#### SumoCtl Keyboard Shortcuts
+- **↑/↓** or **j/k**: Navigate up/down
+- **Enter**: Run selected dataset/campaign
+- **/**: Search datasets
+- **f**: Filter by type (campaigns/datasets)
+- **s**: Sort by technique/name/type  
+- **r**: Toggle dry-run mode
+- **c**: Clear search/filters
+- **q**: Quit
+
+### Setup Sumo Logic
+
+1. **Bootstrap collectors and sources:**
+```bash
+python sumo/bootstrap.py
+```
+
+2. **Run a specific dataset:**
+```bash
+python sumo/replay.py datasets/attack_techniques/T1003.001/atomic_red_team/atomic_red_team.yml
+```
+
+3. **Run an attack campaign (multi-stage):**
+```bash
+python sumo/campaign_runner.py sumo/campaigns/apt29_campaign_realistic.yaml
+```
+
+### Features
+
+- **Automatic timestamp shifting**: Events are shifted to current time while preserving relative timing
+- **Multi-format support**: Handles Windows XML events, JSON, CrowdStrike, AWS CloudTrail, and more
+- **Campaign orchestration**: Run complex multi-stage attack scenarios
+- **Debug output**: JSONL files saved to `sumo/replay_output/` and `sumo/campaign_output/` for analysis
+- **Batch processing**: Efficient streaming and batching for large datasets
+
+### Configuration
+
+The Sumo Logic integration is configured in `sumo/config/config.yaml` with:
+- HTTP collector endpoints
+- Source mappings for different log types
+- Timeshift settings
+- Parser configurations
+
 # Contribute Datasets 🥰
 
 1. Generate a dataset
