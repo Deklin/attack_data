@@ -198,7 +198,7 @@ class SumoReplay:
         return None
         
     def _send_file(self, file_path: Path, source_info: Dict, sourcetype: str,
-                   metadata: Dict, limit: Optional[int]) -> int:
+                   dataset_metadata: Dict, limit: Optional[int]) -> int:
         """Stream, convert, and send file to Sumo Logic"""
         url = source_info['url']
         batch_size = source_info.get('batch_size', 1)
@@ -215,14 +215,14 @@ class SumoReplay:
         shifted_max_time = None
         
         # Generate a unique dataset ID for timeshift caching
-        dataset_id = f"{metadata.get('id', 'unknown')}_{file_path.name}"
+        dataset_id = f"{dataset_metadata.get('id', 'unknown')}_{file_path.name}"
         
-        # Create output file for debugging
+        # Create output file for debugging (JSONL format like campaign_runner)
         output_dir = Path("sumo/replay_output")
         output_dir.mkdir(exist_ok=True)
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        output_file = output_dir / f"{file_path.stem}_{timestamp}.txt"
-        debug_file = output_dir / f"{file_path.stem}_{timestamp}_debug.json"
+        output_file = output_dir / f"{file_path.stem}_{timestamp}.jsonl"
+        metadata_file = output_dir / f"{file_path.stem}_{timestamp}_metadata.yaml"
         
         # Use streaming converter to process file in batches
         print(f"     Streaming with batch size: {batch_size}")
@@ -272,30 +272,32 @@ class SumoReplay:
                         if shifted_max_time is None or timestamp > shifted_max_time:
                             shifted_max_time = timestamp
                 
-            # Prepare payload for sending (and debugging)
-            payload, content_type = SumoSender.prepare_payload(batch)
-            
-            # Save to output file for debugging
+            # Save to JSONL output file for debugging (same format as campaign_runner)
             with open(output_file, 'a', encoding='utf-8') as f:
-                f.write(f"--- Batch {total_batches} ---\n")
-                f.write(payload)
-                f.write("\n\n")
+                for event in batch:
+                    # Create wrapper with sourcetype metadata like campaign_runner
+                    if isinstance(event, dict) and '_raw' in event:
+                        # Event has _raw field - use it
+                        output_line = {
+                            '_sourcetype': sourcetype,
+                            '_raw': event['_raw']
+                        }
+                    elif isinstance(event, dict):
+                        # JSON event without _raw - stringify it
+                        output_line = {
+                            '_sourcetype': sourcetype,
+                            '_raw': json.dumps(event)
+                        }
+                    else:
+                        # String event
+                        output_line = {
+                            '_sourcetype': sourcetype,
+                            '_raw': str(event)
+                        }
+                    f.write(json.dumps(output_line) + '\n')
             
-            # Save debug info
-            with open(debug_file, 'a', encoding='utf-8') as f:
-                debug_info = {
-                    'batch_num': total_batches,
-                    'batch_size': len(batch),
-                    'content_type': content_type,
-                    'payload_size': len(payload),
-                    'sourcetype': sourcetype,
-                    'conversion': conversion_type,
-                    'first_event_type': type(batch[0]).__name__ if batch else None,
-                    'has_raw': '_raw' in batch[0] if batch and isinstance(batch[0], dict) else False,
-                    'payload_preview': payload[:200] if len(payload) > 200 else payload
-                }
-                f.write(json.dumps(debug_info, indent=2))
-                f.write(",\n")
+            # Prepare payload for sending
+            payload, content_type = SumoSender.prepare_payload(batch)
             
             # Send to Sumo using the extracted sender
             try:
@@ -349,19 +351,43 @@ class SumoReplay:
             if shift_days > 0:
                 print(f"        Shifted by: {shift_days} days into the future")
         
-        # Write summary info to debug file
+        # Write metadata file (same format as campaign_runner)
         if events_sent > 0:
-            with open(debug_file, 'a', encoding='utf-8') as f:
-                f.write(f'\n{{"summary": {{\n')
-                f.write(f'  "total_events": {events_sent},\n')
-                f.write(f'  "total_batches": {total_batches},\n')
-                f.write(f'  "total_errors": {errors},\n')
-                f.write(f'  "output_file": "{output_file.name}",\n')
-                f.write(f'  "timestamp": "{datetime.now().isoformat()}"\n')
-                f.write(f'}}}}\n')
+            metadata = {
+                'dataset': dataset_metadata.get('name', file_path.name),
+                'dataset_id': dataset_metadata.get('id', 'unknown'),
+                'execution_time': datetime.now().isoformat(),
+                'file': str(file_path),
+                'sourcetype': sourcetype,
+                'conversion': conversion_type,
+                'statistics': {
+                    'total_events': events_sent,
+                    'total_batches': total_batches,
+                    'total_errors': errors,
+                    'batch_size': batch_size
+                },
+                'output_file': output_file.name
+            }
+            
+            # Add time range info if available
+            if original_min_time:
+                metadata['time_range'] = {
+                    'original': {
+                        'start': original_min_time.isoformat() if original_min_time else None,
+                        'end': original_max_time.isoformat() if original_max_time else None
+                    }
+                }
+                if shifted_min_time:
+                    metadata['time_range']['shifted'] = {
+                        'start': shifted_min_time.isoformat(),
+                        'end': shifted_max_time.isoformat()
+                    }
+            
+            with open(metadata_file, 'w', encoding='utf-8') as f:
+                yaml.dump(metadata, f, default_flow_style=False)
             
             print(f"     📁 Output saved to: {output_file}")
-            print(f"     🔍 Debug info: {debug_file}")
+            print(f"     📊 Metadata: {metadata_file}")
         
         return events_sent
         
