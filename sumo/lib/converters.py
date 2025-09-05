@@ -422,6 +422,7 @@ class StreamingConverterFactory:
         """Get appropriate streaming converter based on sourcetype and conversion"""
         
         # If conversion_type is 'none', return None to read as raw line-by-line
+        # This matches campaign_runner behavior - raw XML events sent as text
         if conversion_type == 'none':
             return None
         
