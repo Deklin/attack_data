@@ -1,0 +1,368 @@
+# Campaign Template - Complete Reference for Creating Attack Simulations
+# =======================================================================
+# This template demonstrates all available options for creating campaigns.
+# Copy this file and modify it to create your own attack simulations.
+#
+# OVERVIEW:
+# Campaigns simulate realistic attack scenarios by orchestrating multiple
+# MITRE ATT&CK techniques in a timeline, with entity normalization to tell
+# a coherent story across heterogeneous log sources.
+
+campaign:
+  # ========================================
+  # METADATA (Required)
+  # ========================================
+  name: "Campaign Name Here"           # Human-readable campaign name
+  id: "campaign-template-001"          # Unique identifier (lowercase, hyphens)
+  description: "Detailed description of what this campaign simulates"
+  
+  # Optional metadata
+  author: "Security Research Team"     # Campaign author/team
+  mitre_group: "G0000"                 # MITRE group ID if simulating specific threat actor
+  version: "1.0"                        # Campaign version
+  
+  # ========================================
+  # TIMELINE CONFIGURATION (Required)
+  # ========================================
+  timeline:
+    # Start time configuration
+    start_time: "relative"             # "relative" = start from current time
+                                       # OR specify ISO datetime: "2024-01-15T09:00:00Z"
+    
+    # Campaign duration
+    duration_hours: 24                 # How long the campaign should run (in hours)
+                                       # Examples: 0.5 (30 mins), 1 (1 hour), 24 (1 day)
+    
+    # Optional timeline settings
+    preserve_gaps: true                # Keep relative timing between events
+    # time_compression: 2.0             # Deprecated - use duration_hours instead
+    
+  # ========================================
+  # ENTITY NORMALIZATION (Optional but Recommended)
+  # ========================================
+  # Replace entity values across all datasets to tell a coherent story.
+  # Each entity type can have multiple original values that map to one replacement.
+  # The replacement process is case-insensitive and handles partial matches.
+  
+  entities:
+    # --- Computer/Host Replacements ---
+    # Replace multiple computer naming patterns with consistent victim names
+    victim_computers:
+      original: 
+        - "win-dc-11.attackrange.local"      # Full hostname with domain
+        - "win-dc-469.attackrange.local"     # Another DC
+        - "win-host-"                        # Partial match for workstations
+        - "ar-win-"                          # Alternative naming pattern
+        - "WIN-RANDOMCHARS"                  # Windows default naming
+      replacement: "CORP-DC01.contoso.local"  # Your target hostname
+      
+    victim_workstations:
+      original:
+        - "desktop-"                         # Desktop naming patterns
+        - "laptop-"                          # Laptop patterns
+        - "win-ws-"                          # Workstation patterns
+      replacement: "CORP-WKS"                 # Will become CORP-WKS01, CORP-WKS02, etc.
+      
+    # --- User Account Replacements ---
+    # Map test accounts to realistic corporate users
+    victim_users:
+      original:
+        - "ATTACKRANGE\\Administrator"       # Domain admin
+        - "Administrator"                     # Local admin
+        - "admin"                            # Generic admin
+        - "test_user"                        # Test accounts
+      replacement: "CONTOSO\\john.smith"      # Target user account
+      
+    # NOTE: System accounts should NOT be replaced
+    # Keep these as-is: NT AUTHORITY\SYSTEM, LOCAL SERVICE, NETWORK SERVICE
+    
+    # --- IP Address Replacements ---
+    # Internal network addresses
+    internal_ips:
+      original:
+        - "10.0.1"                           # Partial IP for subnet replacement
+        - "172.16.0"                         # Another internal range
+        - "192.168.1"                        # Common internal range
+      replacement: "10.10.10"                 # Your internal network
+      # Note: 10.0.1.5 becomes 10.10.10.5, preserving the last octet
+      
+    # External/Attacker IPs
+    attacker_ips:
+      original:
+        - "185.220.101.45"                   # Known bad IP
+        - "23.129.64.101"                    # Another bad IP
+      replacement: "203.0.113.99"            # Your simulated attacker IP
+      
+    # --- Domain Replacements ---
+    internal_domain:
+      original:
+        - "attackrange.local"                # Test domain
+        - "ATTACKRANGE"                      # NetBIOS name
+        - "test.local"                       # Another test domain
+      replacement: "contoso.local"           # Your domain
+      
+    external_domain:
+      original:
+        - "evil.com"                         # Malicious domain
+        - "c2server.net"                     # C2 domain
+      replacement: "malicious-site.com"      # Your simulated malicious domain
+      
+    # --- Cloud Service Replacements ---
+    # AWS Account replacements
+    aws_accounts:
+      original:
+        - "123456789012"                     # Test AWS account
+      replacement: "987654321098"            # Your AWS account
+      
+    aws_users:
+      original:
+        - "test_cli"                         # Test CLI user
+        - "demo_user"                        # Demo user
+      replacement: "prod_admin"              # Your AWS user
+      
+    # Office 365 replacements
+    o365_tenant:
+      original:
+        - "00000000-0000-0000-0000-000000000000"  # Test tenant GUID
+      replacement: "11111111-2222-3333-4444-555555555555"  # Your tenant
+      
+    o365_users:
+      original:
+        - "user@contoso.onmicrosoft.com"
+      replacement: "john.smith@yourcompany.onmicrosoft.com"
+      
+    # --- Path Replacements ---
+    user_folders:
+      original:
+        - "C:\\Users\\Administrator"
+        - "C:\\Users\\admin"
+      replacement: "C:\\Users\\john.smith"
+      
+    unc_paths:
+      original:
+        - "\\\\win-dc-"                     # UNC path to DCs
+        - "\\\\fileserver"                  # File server
+      replacement: "\\\\CORP-FS01"          # Your file server
+      
+  # ========================================
+  # ATTACK STAGES (Required)
+  # ========================================
+  # Define the sequence of attack techniques that make up your campaign.
+  # Stages execute based on timeline_position (percentage of campaign duration).
+  
+  stages:
+    # ------------------------------
+    # Stage 1: Initial Access
+    # ------------------------------
+    - name: "Initial Compromise"
+      description: "Gain initial foothold via phishing email with malicious attachment"
+      
+      # Timeline position as percentage (0-100)
+      # 0 = start immediately
+      # 50 = halfway through campaign
+      # 100 = at the very end
+      timeline_position: 0
+      
+      # Optional: Run techniques in parallel within this stage
+      parallel: false  # Default is false (sequential)
+      
+      techniques:
+        - technique_id: "T1566.001"          # MITRE technique ID
+          dataset: "datasets/attack_techniques/T1566.001/phishing_attachment/dataset.yml"
+          events_limit: 0                    # 0 = no limit, process all events
+                                             # Any positive number limits events
+          
+          # Optional notes for documentation
+          notes: "Simulates user opening malicious Excel attachment"
+          
+        # Can have multiple techniques in one stage
+        - technique_id: "T1059.001"          # PowerShell execution
+          dataset: "datasets/attack_techniques/T1059.001/powershell_download/dataset.yml"
+          events_limit: 50                   # Limit to 50 events
+    
+    # ------------------------------
+    # Stage 2: Persistence
+    # ------------------------------
+    - name: "Establish Persistence"
+      description: "Create multiple persistence mechanisms"
+      timeline_position: 10                  # Start at 10% of campaign (e.g., 2.4 hours into 24-hour campaign)
+      
+      techniques:
+        - technique_id: "T1547.001"          # Registry run keys
+          dataset: "datasets/attack_techniques/T1547.001/registry_persistence/dataset.yml"
+          events_limit: 0
+          
+        - technique_id: "T1053.005"          # Scheduled task
+          dataset: "datasets/attack_techniques/T1053.005/scheduled_task/dataset.yml"
+          events_limit: 0
+    
+    # ------------------------------
+    # Stage 3: Discovery
+    # ------------------------------
+    - name: "Environment Discovery"
+      description: "Enumerate network and Active Directory"
+      timeline_position: 25                  # 25% into campaign
+      parallel: true                         # Run all discovery techniques simultaneously
+      
+      techniques:
+        - technique_id: "T1018"              # Remote system discovery
+          dataset: "datasets/attack_techniques/T1018/ad_enumeration/dataset.yml"
+          events_limit: 100
+          notes: "Enumerate domain computers"
+          
+        - technique_id: "T1016"              # System network configuration discovery
+          dataset: "datasets/attack_techniques/T1016/network_discovery/dataset.yml"
+          events_limit: 50
+          notes: "ipconfig, netstat, route commands"
+          
+        - technique_id: "T1033"              # System owner/user discovery
+          dataset: "datasets/attack_techniques/T1033/user_discovery/dataset.yml"
+          events_limit: 30
+    
+    # ------------------------------
+    # Stage 4: Credential Access
+    # ------------------------------
+    - name: "Credential Harvesting"
+      description: "Dump credentials using various methods"
+      timeline_position: 40                  # 40% into campaign
+      
+      techniques:
+        - technique_id: "T1003.001"          # LSASS memory dumping
+          dataset: "datasets/attack_techniques/T1003.001/mimikatz/dataset.yml"
+          events_limit: 0
+          notes: "Mimikatz sekurlsa::logonpasswords"
+          
+        - technique_id: "T1003.002"          # SAM database dumping
+          dataset: "datasets/attack_techniques/T1003.002/sam_dump/dataset.yml"
+          events_limit: 0
+    
+    # ------------------------------
+    # Stage 5: Lateral Movement
+    # ------------------------------
+    - name: "Lateral Movement"
+      description: "Move to high-value targets"
+      timeline_position: 60                  # 60% into campaign
+      
+      techniques:
+        - technique_id: "T1021.001"          # RDP
+          dataset: "datasets/attack_techniques/T1021.001/rdp_lateral/dataset.yml"
+          events_limit: 20
+          
+        - technique_id: "T1021.002"          # SMB/Windows Admin Shares
+          dataset: "datasets/attack_techniques/T1021.002/psexec/dataset.yml"
+          events_limit: 30
+          notes: "PsExec to domain controller"
+    
+    # ------------------------------
+    # Stage 6: Collection
+    # ------------------------------
+    - name: "Data Collection"
+      description: "Identify and stage sensitive data"
+      timeline_position: 75                  # 75% into campaign
+      
+      techniques:
+        - technique_id: "T1005"              # Data from local system
+          dataset: "datasets/attack_techniques/T1005/file_collection/dataset.yml"
+          events_limit: 100
+          
+        - technique_id: "T1039"              # Data from network shared drive
+          dataset: "datasets/attack_techniques/T1039/share_enumeration/dataset.yml"
+          events_limit: 50
+    
+    # ------------------------------
+    # Stage 7: Exfiltration
+    # ------------------------------
+    - name: "Data Exfiltration"
+      description: "Exfiltrate collected data"
+      timeline_position: 90                  # 90% into campaign (near the end)
+      
+      techniques:
+        - technique_id: "T1048.003"          # Exfiltration over unencrypted protocol
+          dataset: "datasets/attack_techniques/T1048/ftp_exfil/dataset.yml"
+          events_limit: 0
+          notes: "FTP transfer to attacker infrastructure"
+    
+    # ------------------------------
+    # Stage 8: Impact (Optional)
+    # ------------------------------
+    - name: "Impact"
+      description: "Deploy ransomware or wiper"
+      timeline_position: 95                  # 95% into campaign (very end)
+      
+      techniques:
+        - technique_id: "T1486"              # Data encrypted for impact
+          dataset: "datasets/attack_techniques/T1486/ransomware/dataset.yml"
+          events_limit: 0
+          notes: "Ransomware encryption activity"
+  
+  # ========================================
+  # OUTPUT CONFIGURATION (Optional)
+  # ========================================
+  output:
+    format: "unified"                       # Output format: "unified" (all events together)
+                                            # or "split" (separate files per technique)
+    
+    preserve_original: true                 # Keep original field names alongside normalized ones
+    
+    add_campaign_metadata: true             # Add campaign_id, stage_name, technique_id to events
+    
+    entity_validation: true                 # Validate that entity replacements worked
+    
+    # output_directory: "custom_output"     # Custom output directory (default: campaign_output)
+
+# ========================================
+# USAGE EXAMPLES
+# ========================================
+# 
+# 1. Quick 1-hour ransomware simulation:
+#    - Set duration_hours: 1
+#    - Use timeline_position: 0, 30, 60, 90 for stages
+#
+# 2. Realistic 7-day APT simulation:
+#    - Set duration_hours: 168 (7 * 24)
+#    - Spread stages across the week
+#
+# 3. Compressed overnight test (8 hours real-time):
+#    - Set duration_hours: 8
+#    - Full campaign runs while you sleep
+#
+# ========================================
+# TIPS & BEST PRACTICES
+# ========================================
+#
+# 1. Entity Normalization:
+#    - Always normalize computer names, users, and IPs for consistency
+#    - Don't replace system accounts (NT AUTHORITY\SYSTEM)
+#    - Use partial matching for flexibility (e.g., "win-dc-" matches all DCs)
+#
+# 2. Timeline Planning:
+#    - Early stages (0-20%): Initial access, persistence
+#    - Middle stages (20-60%): Discovery, credential access
+#    - Late stages (60-90%): Lateral movement, collection
+#    - Final stages (90-100%): Exfiltration, impact
+#
+# 3. Event Limits:
+#    - Use 0 for production campaigns (all events)
+#    - Use small numbers (5-50) for testing
+#    - Larger datasets may need limits for performance
+#
+# 4. Parallel Execution:
+#    - Use parallel: true for discovery/enumeration stages
+#    - Keep sequential for stages that depend on each other
+#
+# 5. Dataset Selection:
+#    - Verify dataset paths exist before running
+#    - Check dataset compatibility (Windows vs Linux vs Cloud)
+#    - Some datasets require Git LFS pull
+#
+# ========================================
+# RUNNING THE CAMPAIGN
+# ========================================
+#
+# Dry run (no data sent):
+# $ python sumo/campaign_runner.py campaigns/template.yaml --dry-run
+#
+# Full execution:
+# $ ./sumo/run_campaign.sh campaigns/template.yaml
+#
+# ========================================
