@@ -108,3 +108,4 @@ package/default/sftp-config.json
 sumo/runtime.yaml
 sumo/bootstrap_output.json
 sumo/campaign_output/
+sumo/replay_output/
