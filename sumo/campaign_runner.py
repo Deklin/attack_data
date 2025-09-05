@@ -941,7 +941,9 @@ class CampaignRunner:
                         endpoint_url, 
                         payload,
                         content_type,
-                        timeout=30
+                        timeout=30,
+                        max_retries=5,  # More retries for large batches
+                        backoff_factor=2
                     )
                     if response.status_code == 200:
                         total_sent += len(batch)

@@ -155,7 +155,7 @@ if [ -z "$dry_run" ]; then
         echo -e "${GREEN}✅ Campaign completed successfully!${NC}"
         echo ""
         echo "📊 Query in Sumo Logic with:"
-        echo "   _sourceCategory=\"csiem/attack_data/*\" "
+        echo "   _sourceCategory=csiem/attack_data/*"
         echo "   | where campaign_id=\"$(grep 'id:' "$campaign_file" | head -1 | awk '{print $2}' | tr -d '\"')\""
         echo "   | timeslice 1m"
         echo "   | count by technique, stage"

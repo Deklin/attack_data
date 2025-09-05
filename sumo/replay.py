@@ -265,7 +265,11 @@ class SumoReplay:
                 
             # Send to Sumo using the extracted sender
             try:
-                response = SumoSender.send_batch(url, batch, timeout=30)
+                response = SumoSender.send_batch(
+                    url, batch, timeout=30,
+                    max_retries=3,  # Standard retries for replay
+                    backoff_factor=2
+                )
                 
                 if response.status_code == 200:
                     events_sent += len(batch)
