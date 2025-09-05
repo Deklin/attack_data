@@ -448,13 +448,13 @@ def main():
     )
     parser.add_argument(
         '-c', '--config',
-        default='sumo/config.yaml',
-        help='Configuration file (default: sumo/config.yaml)'
+        default='sumo/config/config.yaml',
+        help='Configuration file (default: sumo/config/config.yaml)'
     )
     parser.add_argument(
         '-r', '--runtime',
-        default='sumo/runtime.yaml',
-        help='Runtime state file (default: sumo/runtime.yaml)'
+        default='sumo/config/runtime.yaml',
+        help='Runtime state file (default: sumo/config/runtime.yaml)'
     )
     parser.add_argument(
         '-d', '--dry-run',
