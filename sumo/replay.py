@@ -7,9 +7,11 @@ Handles Git LFS, format conversion, and batch sending
 import os
 import sys
 import yaml
+import json
 import time
 import argparse
 from pathlib import Path
+from datetime import datetime
 from typing import Dict, Optional
 
 # Import converters from same directory
@@ -215,6 +217,13 @@ class SumoReplay:
         # Generate a unique dataset ID for timeshift caching
         dataset_id = f"{metadata.get('id', 'unknown')}_{file_path.name}"
         
+        # Create output file for debugging
+        output_dir = Path("sumo/replay_output")
+        output_dir.mkdir(exist_ok=True)
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        output_file = output_dir / f"{file_path.stem}_{timestamp}.txt"
+        debug_file = output_dir / f"{file_path.stem}_{timestamp}_debug.json"
+        
         # Use streaming converter to process file in batches
         print(f"     Streaming with batch size: {batch_size}")
         
@@ -263,6 +272,31 @@ class SumoReplay:
                         if shifted_max_time is None or timestamp > shifted_max_time:
                             shifted_max_time = timestamp
                 
+            # Prepare payload for sending (and debugging)
+            payload, content_type = SumoSender.prepare_payload(batch)
+            
+            # Save to output file for debugging
+            with open(output_file, 'a', encoding='utf-8') as f:
+                f.write(f"--- Batch {total_batches} ---\n")
+                f.write(payload)
+                f.write("\n\n")
+            
+            # Save debug info
+            with open(debug_file, 'a', encoding='utf-8') as f:
+                debug_info = {
+                    'batch_num': total_batches,
+                    'batch_size': len(batch),
+                    'content_type': content_type,
+                    'payload_size': len(payload),
+                    'sourcetype': sourcetype,
+                    'conversion': conversion_type,
+                    'first_event_type': type(batch[0]).__name__ if batch else None,
+                    'has_raw': '_raw' in batch[0] if batch and isinstance(batch[0], dict) else False,
+                    'payload_preview': payload[:200] if len(payload) > 200 else payload
+                }
+                f.write(json.dumps(debug_info, indent=2))
+                f.write(",\n")
+            
             # Send to Sumo using the extracted sender
             try:
                 response = SumoSender.send_batch(
@@ -274,8 +308,6 @@ class SumoReplay:
                 if response.status_code == 200:
                     events_sent += len(batch)
                     self.stats['events_sent'] += len(batch)
-                    # Calculate payload size for stats
-                    payload, _ = SumoSender.prepare_payload(batch)
                     self.stats['bytes_sent'] += len(payload)
                     
                     # Progress indicator for large files
@@ -316,6 +348,20 @@ class SumoReplay:
             shift_days = (shifted_min_time - original_min_time).days
             if shift_days > 0:
                 print(f"        Shifted by: {shift_days} days into the future")
+        
+        # Write summary info to debug file
+        if events_sent > 0:
+            with open(debug_file, 'a', encoding='utf-8') as f:
+                f.write(f'\n{{"summary": {{\n')
+                f.write(f'  "total_events": {events_sent},\n')
+                f.write(f'  "total_batches": {total_batches},\n')
+                f.write(f'  "total_errors": {errors},\n')
+                f.write(f'  "output_file": "{output_file.name}",\n')
+                f.write(f'  "timestamp": "{datetime.now().isoformat()}"\n')
+                f.write(f'}}}}\n')
+            
+            print(f"     📁 Output saved to: {output_file}")
+            print(f"     🔍 Debug info: {debug_file}")
         
         return events_sent
         
