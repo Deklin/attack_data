@@ -10,6 +10,7 @@ import yaml
 import json
 import time
 import re
+import subprocess
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Any, Union, Tuple
@@ -606,11 +607,22 @@ class CampaignRunner:
                 header = f.read(100)
                 if b'version https://git-lfs.github.com' in header:
                     print(f"     📥 Downloading LFS file: {file_path.name}")
-                    result = os.system(f'git lfs pull --include="{file_path}"')
+                    
+                    # Convert absolute path to relative path from git root
+                    git_root = Path.cwd()  # Assuming we're running from the git root
+                    relative_path = file_path.relative_to(git_root)
+                    
+                    # Use subprocess for better error handling
+                    result = subprocess.run(
+                        ['git', 'lfs', 'pull', '--include', str(relative_path)],
+                        capture_output=True,
+                        text=True,
+                        cwd=git_root
+                    )
                     
                     # Check if download succeeded
-                    if result != 0:
-                        print(f"     ⚠️  Failed to download LFS file")
+                    if result.returncode != 0:
+                        print(f"     ⚠️  Failed to download LFS file: {result.stderr}")
                         return False
                         
                     # Verify file is no longer a pointer after download
