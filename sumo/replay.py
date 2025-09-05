@@ -209,7 +209,11 @@ class SumoReplay:
             Tuple of (jsonl_file_path, events_processed)
         """
         batch_size = source_info.get('batch_size', 1)
+        # Match campaign_runner behavior: 'none' string -> Python None
+        # This lets the factory decide - XMLRawStreamingConverter for XML
         conversion_type = source_info.get('conversion')
+        if conversion_type == 'none':
+            conversion_type = None  # Let factory decide based on sourcetype
         
         events_processed = 0
         total_batches = 0
