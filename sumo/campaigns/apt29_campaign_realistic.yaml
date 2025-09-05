@@ -102,12 +102,45 @@ campaign:
         - "ATTACKRANGE"
       replacement: "contoso.local"
       
+    # Additional computer name patterns
+    additional_computers:
+      original:
+        - "attack-range-"
+        - "WIN-HOST-MHAAG-"
+        - "ATTACK-RANGE-"
+      replacement: "CORP-WKS"
+      
     # Processes and Paths (preserve structure but normalize org)
     process_paths:
       original:
         - "C:\\Users\\Administrator"
         - "C:\\Users\\admin"
       replacement: "C:\\Users\\admin.jones"
+      
+    # File shares and UNC paths
+    unc_paths:
+      original:
+        - "\\\\win-dc-"
+        - "\\\\win-host-"
+        - "\\\\ar-win-"
+      replacement: "\\\\CORP-DC01"
+      
+    # Additional external IPs from CrowdStrike and other logs
+    crowdstrike_ips:
+      original:
+        - "35.157.24.242"   # CrowdStrike IP from logs
+        - "3.120.245.220"   # CrowdStrike IP from logs
+        - "3.121.25.25"     # CrowdStrike IP from logs
+        - "34.218.235.219"  # Another external IP
+      replacement: "185.220.101.45"  # Known APT29 IP
+      
+    # Process/Service names that might have org-specific variants
+    # Note: Standard Windows processes should NOT be replaced
+    custom_services:
+      original:
+        - "AttackRangeSvc"  # Hypothetical custom service
+        - "ARMonitor"       # Hypothetical custom service
+      replacement: "ContosoSvc"
       
   stages:
     # Stage 1: Initial Cloud Compromise
