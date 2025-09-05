@@ -123,8 +123,8 @@ campaign:
       description: "Use cloud access to pivot to on-premises AD"
       timeline_position: 17  # 17% of 6 hours = ~1 hour
       techniques:
-        - technique_id: "T1484"
-          dataset: "datasets/attack_techniques/T1484.001/create_or_modify_domain_policy/create_or_modify_domain_policy.yml"
+        - technique_id: "T1484.001"
+          dataset: "datasets/attack_techniques/T1484.001/group_policy_created/group_policy_created.yml"
           events_limit: 50
           notes: "Domain policy modification for persistence"
           
@@ -159,7 +159,7 @@ campaign:
           notes: "Network configuration discovery"
           
         - technique_id: "T1069.002"
-          dataset: "datasets/attack_techniques/T1069.002/domain_group_discovery_with_adsisearcher/domain_group_discovery_with_adsisearcher.yml"
+          dataset: "datasets/attack_techniques/T1069.002/domain_group_discovery_with_adsisearcher/data.yml"
           events_limit: 0
           notes: "Domain group enumeration"
           
@@ -210,7 +210,7 @@ campaign:
       timeline_position: 58  # 58% of 6 hours = 3.5 hours
       techniques:
         - technique_id: "T1562.001"
-          dataset: "datasets/attack_techniques/T1562.001/windows_disable_or_modify_tools/windows_disable_or_modify_tools.yml"
+          dataset: "datasets/attack_techniques/T1562.001/atomic_red_team/atomic_red_team.yml"
           events_limit: 0
           notes: "Windows Defender disabled"
           
@@ -231,13 +231,13 @@ campaign:
           events_limit: 100
           notes: "Data collection from local systems"
           
-        - technique_id: "T1074.001"
-          dataset: "datasets/attack_techniques/T1074.001/local_data_staging/local_data_staging.yml"
+        - technique_id: "T1074"
+          dataset: "datasets/attack_techniques/T1005/esxi_vm_download/esxi_vm_download.yml"
           events_limit: 50
           notes: "Stage data in C:\\Windows\\Temp\\backup"
           
         - technique_id: "T1560.001"
-          dataset: "datasets/attack_techniques/T1560.001/archive_via_utility/archive_via_utility.yml"
+          dataset: "datasets/attack_techniques/T1560.001/archive_utility/archive_utility.yml"
           events_limit: 50
           notes: "Archive collected data with 7z.exe"
           
@@ -271,7 +271,7 @@ campaign:
           notes: "Exfiltration to transfer.megaupload[.]biz"
           
         - technique_id: "T1041"
-          dataset: "datasets/attack_techniques/T1041/exfiltration_command_and_control_channel/exfiltration_command_and_control_channel.yml"
+          dataset: "datasets/attack_techniques/T1048/ftp_connection/ftp_connection.yml"
           events_limit: 0
           notes: "Exfiltration over C2 channel"
           
@@ -282,8 +282,8 @@ campaign:
       description: "Complete encryption and leave ransom notes"
       timeline_position: 92  # 92% of 6 hours = 5.5 hours
       techniques:
-        - technique_id: "T1491.001"
-          dataset: "datasets/attack_techniques/T1491.001/defacement_internal/defacement_internal.yml"
+        - technique_id: "T1486"
+          dataset: "datasets/attack_techniques/T1486/ransomware_notes/ransomware_notes.yml"
           events_limit: 0
           notes: "Deploy ransom note: README_IMPORTANT.txt"
           
