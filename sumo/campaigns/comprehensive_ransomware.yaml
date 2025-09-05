@@ -7,319 +7,298 @@ campaign:
   id: "ransomware-comprehensive-001"
   description: "Full-scale ransomware attack simulation with cloud pivoting and mass encryption"
   author: "Security Research Team"
-  mitre_group: "Multiple"  # Conti, REvil, BlackMatter tactics
-  
+  mitre_group: "Multiple" # Conti, REvil, BlackMatter tactics
+
   timeline:
-    start_time: "relative"    # Start from current time
-    duration_hours: 6          # 6-hour campaign
-    preserve_gaps: true        # Maintain relative timing between events
-    
-  # Entity normalization for consistent storytelling
-  entities:
-    # Victim organization computers
-    victim_computers:
-      original:
-        - "attackrange.local"
-        - "win-dc-"
-        - "ar-win"
-        - "WIN-"
-        - "attack-range-"
-      replacement: "acmecorp.local"
-      
-    domain_controllers:
-      original:
-        - "win-dc-01"
-        - "win-dc-02"
-        - "DC01"
-        - "DC02"
-      replacement: "ACME-DC01"
-      
-    file_servers:
-      original:
-        - "FILESERVER01"
-        - "win-fs-"
-        - "fileserver"
-      replacement: "ACME-FS01"
-      
-    # User accounts
-    victim_admins:
-      original:
-        - "Administrator"
-        - "admin"
-        - "ATTACKRANGE\\Administrator"
-      replacement: "ACMECORP\\sarah.jones"
-      
-    compromised_users:
-      original:
-        - "user1"
-        - "test.user"
-        - "demo_user"
-      replacement: "ACMECORP\\robert.smith"
-      
-    # Network configuration
-    internal_network:
-      original:
-        - "10.0.1"
-        - "192.168.1"
-        - "172.16"
-      replacement: "10.20.30"  # Preserves last octet
-      
-    attacker_c2:
-      original:
-        - "185.220.101.45"
-        - "23.106.215.76"
-      replacement: "45.142.214.99"  # Known ransomware C2
-      
-    # Cloud accounts
-    aws_accounts:
-      original:
-        - "111111111111"
-        - "123456789012"
-        - "121521347698"
-      replacement: "294857362910"
-      
-    # Malicious domains
-    c2_domains:
-      original:
-        - "evil.com"
-        - "badguys.net"
-      replacement: "update.microsofte[.]com"  # Typosquatting domain
-      
-    exfil_domains:
-      original:
-        - "transfer.com"
-        - "upload.net"
-      replacement: "transfer.megaupload[.]biz"
-      
+    start_time: "relative" # Start from current time
+    duration_hours: 6 # 6-hour campaign
+    preserve_gaps: true # Maintain relative timing between events
+
+    # Entity normalization for consistent storytelling
+    entities:
+      # ============================================
+      # Auto-generated entity replacement mappings
+      # Review and modify as needed
+      # ============================================
+      domain_controllers:
+        original:
+          - "win-dc-mhaag-attack-range-602.attackrange.local"
+          - "win-dc-1796611.attackrange.local"
+          - "win-dc-137"
+          - "dc-testuser-46070"
+          - "win-dc-469.attackrange.local"
+        replacement: "CORP-DC01.contoso.local"
+        # Domain controllers should have consistent naming
+
+      workstations:
+        original:
+          - "ar-win-2"
+          - "win-host-5"
+          - "AR-WIN-2"
+          - "WIN-HOST-5"
+          - "win-host-5.attackrange.local"
+        replacement: "CORP-WKS"
+        # Workstations will be numbered sequentially (CORP-WKS01, CORP-WKS02, etc.)
+
+      external_ips:
+        original:
+          - "95.90.199.65"
+          - "98.182.197.20"
+          - "12.25.72.12"
+          - "95.90.199.24"
+          - "174.27.200.13"
+        replacement: "185.220.101.45"
+        # External IPs can represent C2 or attacker infrastructure
+
+      aws_accounts:
+        original:
+          - "121521347698"
+        replacement: "123456789012"
+        # AWS account ID should be consistent
+
+      aws_users:
+        original:
+          - "root"
+          - "jzadeh_cli"
+          - "ignacio_cli"
+        replacement: "prod-admin"
+        # AWS IAM user naming
+
+      o365_users:
+        original:
+          - "user@contoso.onmicrosoft.com"
+        replacement: "john.smith@contoso.onmicrosoft.com"
+        # Office 365 user accounts
+
   stages:
     # ========================================
     # Stage 1: Initial Cloud Compromise
     # ========================================
     - name: "Initial Cloud Compromise"
       description: "Compromise cloud credentials via exposed keys"
-      timeline_position: 0  # Start immediately (0% of 6 hours)
+      timeline_position: 0 # Start immediately (0% of 6 hours)
       techniques:
         - technique_id: "T1078"
           dataset: "datasets/attack_techniques/T1078/aws_createaccesskey/aws_createaccesskey.yml"
-          events_limit: 0  # Process all events
+          events_limit: 0 # Process all events
           notes: "Suspicious AWS access key creation"
-          
+
     # ========================================
     # Stage 2: Cloud Persistence (30 minutes in)
     # ========================================
     - name: "Cloud Persistence"
       description: "Create backdoor accounts in cloud services"
-      timeline_position: 8  # 8% of 6 hours = ~30 minutes
+      timeline_position: 8 # 8% of 6 hours = ~30 minutes
       techniques:
         - technique_id: "T1098"
           dataset: "datasets/attack_techniques/T1098/o365_add_app_registration_owner/o365_add_app_registration_owner.yml"
           events_limit: 0
           notes: "O365 app registration for persistence"
-          
+
     # ========================================
     # Stage 3: Pivot to On-Premises (1 hour in)
     # ========================================
     - name: "Federation Attack"
       description: "Use cloud access to pivot to on-premises AD"
-      timeline_position: 17  # 17% of 6 hours = ~1 hour
+      timeline_position: 17 # 17% of 6 hours = ~1 hour
       techniques:
         - technique_id: "T1484.001"
           dataset: "datasets/attack_techniques/T1484.001/group_policy_created/group_policy_created.yml"
           events_limit: 50
           notes: "Domain policy modification for persistence"
-          
+
     # ========================================
     # Stage 4: Deploy Command & Control (1.5 hours in)
     # ========================================
     - name: "Establish C2"
       description: "Deploy Cobalt Strike beacon"
-      timeline_position: 25  # 25% of 6 hours = 1.5 hours
+      timeline_position: 25 # 25% of 6 hours = 1.5 hours
       techniques:
         - technique_id: "T1055"
           dataset: "datasets/attack_techniques/T1055/cobalt_strike/cobalt_strike.yml"
           events_limit: 0
           notes: "Cobalt Strike beacon deployment - HIGH PRIORITY DETECTION"
-          
+
     # ========================================
     # Stage 5: Discovery (2 hours in)
     # ========================================
     - name: "Network Discovery"
       description: "Map network and identify high-value targets"
-      timeline_position: 33  # 33% of 6 hours = 2 hours
-      parallel: true  # Run discovery techniques simultaneously
+      timeline_position: 33 # 33% of 6 hours = 2 hours
+      parallel: true # Run discovery techniques simultaneously
       techniques:
         - technique_id: "T1018"
           dataset: "datasets/attack_techniques/T1018/atomic_red_team/atomic_red_team.yml"
           events_limit: 0
           notes: "Remote system discovery"
-          
+
         - technique_id: "T1016"
           dataset: "datasets/attack_techniques/T1016/discovery_commands/discovery_commands.yml"
           events_limit: 0
           notes: "Network configuration discovery"
-          
+
         - technique_id: "T1069.002"
           dataset: "datasets/attack_techniques/T1069.002/domain_group_discovery_with_adsisearcher/data.yml"
           events_limit: 0
           notes: "Domain group enumeration"
-          
+
     # ========================================
     # Stage 6: Credential Harvesting (2.5 hours in)
     # ========================================
     - name: "Mass Credential Theft"
       description: "Harvest all available credentials"
-      timeline_position: 42  # 42% of 6 hours = 2.5 hours
+      timeline_position: 42 # 42% of 6 hours = 2.5 hours
       techniques:
         - technique_id: "T1003.001"
           dataset: "datasets/attack_techniques/T1003.001/atomic_red_team/atomic_red_team.yml"
           events_limit: 0
           notes: "LSASS memory dump - CRITICAL DETECTION POINT"
-          
+
         - technique_id: "T1003.002"
           dataset: "datasets/attack_techniques/T1003.002/atomic_red_team/atomic_red_team.yml"
           events_limit: 0
           notes: "SAM database dump"
-          
+
         - technique_id: "T1003.003"
           dataset: "datasets/attack_techniques/T1003.003/atomic_red_team/atomic_red_team.yml"
           events_limit: 0
           notes: "NTDS.dit extraction"
-          
+
     # ========================================
     # Stage 7: Lateral Movement (3 hours in)
     # ========================================
     - name: "Lateral Movement to Critical Systems"
       description: "Move to domain controllers and file servers"
-      timeline_position: 50  # 50% of 6 hours = 3 hours
+      timeline_position: 50 # 50% of 6 hours = 3 hours
       techniques:
         - technique_id: "T1021.001"
           dataset: "datasets/attack_techniques/T1021.001/rdp_creation/rdp_creation.yml"
           events_limit: 0
           notes: "RDP to domain controllers"
-          
+
         - technique_id: "T1021.002"
           dataset: "datasets/attack_techniques/T1021.002/atomic_red_team/atomic_red_team.yml"
           events_limit: 0
           notes: "SMB/Windows Admin Shares"
-          
+
     # ========================================
     # Stage 8: Defense Evasion (3.5 hours in)
     # ========================================
     - name: "Disable Security Tools"
       description: "Disable AV and logging"
-      timeline_position: 58  # 58% of 6 hours = 3.5 hours
+      timeline_position: 58 # 58% of 6 hours = 3.5 hours
       techniques:
         - technique_id: "T1562.001"
           dataset: "datasets/attack_techniques/T1562.001/atomic_red_team/atomic_red_team.yml"
           events_limit: 0
           notes: "Windows Defender disabled"
-          
+
         - technique_id: "T1070.001"
           dataset: "datasets/attack_techniques/T1070.001/atomic_red_team/atomic_red_team.yml"
           events_limit: 0
           notes: "Event log clearing"
-          
+
     # ========================================
     # Stage 9: Data Staging (4 hours in)
     # ========================================
     - name: "Data Collection and Staging"
       description: "Identify and stage valuable data"
-      timeline_position: 67  # 67% of 6 hours = 4 hours
+      timeline_position: 67 # 67% of 6 hours = 4 hours
       techniques:
         - technique_id: "T1005"
           dataset: "datasets/attack_techniques/T1005/esxi_vm_download/esxi_vm_download.yml"
           events_limit: 100
           notes: "Data collection from local systems"
-          
+
         # T1074 dataset doesn't exist - using T1005 for data collection
-          
+
         - technique_id: "T1560.001"
           dataset: "datasets/attack_techniques/T1560.001/archive_utility/archive_utility.yml"
           events_limit: 50
           notes: "Archive collected data with 7z.exe"
-          
+
     # ========================================
     # Stage 10: Deploy Ransomware (4.5 hours in)
     # ========================================
     - name: "Ransomware Deployment"
       description: "Deploy ransomware via GPO"
-      timeline_position: 75  # 75% of 6 hours = 4.5 hours
+      timeline_position: 75 # 75% of 6 hours = 4.5 hours
       techniques:
         - technique_id: "T1486"
           dataset: "datasets/attack_techniques/T1486/sam_sam_note/sam_sam_note.yml"
           events_limit: 0
           notes: "CRITICAL: Ransomware execution - locker.exe deployed"
-          
+
         - technique_id: "T1490"
           dataset: "datasets/attack_techniques/T1490/atomic_red_team/atomic_red_team.yml"
           events_limit: 0
           notes: "Volume shadow copy deletion"
-          
+
     # ========================================
     # Stage 11: Data Exfiltration (5 hours in)
     # ========================================
     - name: "Data Exfiltration"
       description: "Exfiltrate data for double extortion"
-      timeline_position: 83  # 83% of 6 hours = 5 hours
+      timeline_position: 83 # 83% of 6 hours = 5 hours
       techniques:
         - technique_id: "T1048"
           dataset: "datasets/attack_techniques/T1048/ftp_connection/ftp_connection.yml"
           events_limit: 0
           notes: "Exfiltration to transfer.megaupload[.]biz"
-          
+
         # T1041 removed - already using T1048 for exfiltration
-          
+
     # ========================================
     # Stage 12: Impact & Ransom Note (5.5 hours in)
     # ========================================
     - name: "Final Impact"
       description: "Complete encryption and leave ransom notes"
-      timeline_position: 92  # 92% of 6 hours = 5.5 hours
+      timeline_position: 92 # 92% of 6 hours = 5.5 hours
       techniques:
         - technique_id: "T1491"
           dataset: "datasets/attack_techniques/T1490/ransomware_notes/ransomware_notes.yml"
           events_limit: 0
           notes: "Deploy ransom note: README_IMPORTANT.txt"
-          
+
   # Output configuration
   output:
     format: "unified"
     preserve_original: true
     add_campaign_metadata: true
     entity_validation: true
-    
+
   # Key detection opportunities
   detections:
     - name: "Suspicious AWS Access Key Creation"
       technique: "T1078"
       priority: "medium"
       stage: "Initial Cloud Compromise"
-      
+
     - name: "Cobalt Strike Beacon Detection"
       technique: "T1055"
       priority: "high"
       stage: "Establish C2"
-      
+
     - name: "LSASS Memory Access"
       technique: "T1003.001"
       priority: "critical"
       stage: "Mass Credential Theft"
-      
+
     - name: "Mass File Encryption"
       technique: "T1486"
       priority: "critical"
       stage: "Ransomware Deployment"
-      
+
     - name: "Shadow Copy Deletion"
       technique: "T1490"
       priority: "critical"
       stage: "Ransomware Deployment"
-      
+
     - name: "Suspicious Data Archiving"
       technique: "T1560.001"
       priority: "high"
       stage: "Data Collection and Staging"
-      
+
     - name: "Mass Data Exfiltration"
       technique: "T1048"
       priority: "critical"

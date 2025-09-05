@@ -50,19 +50,57 @@ echo ""
 echo -e "${GREEN}📋 Available Campaigns:${NC}"
 echo ""
 
-campaigns=(
-    "sumo/campaigns/simple_ransomware.yaml:Simple Ransomware Attack (~40k events, 1 hour)"
-    "sumo/campaigns/apt29_campaign_realistic.yaml:APT29 SolarWinds Style (~166k events, 24 hours)"
-    "sumo/campaigns/simple_attack_chain.yaml:Simple Attack Chain (~100 events, 2 hours)"
-    "sumo/campaigns/quick_test.yaml:Quick Test - Minimal (~2 events, 30 minutes)"
-)
+# Dynamically read campaigns from directory
+campaigns=()
+campaign_names=()
+campaign_descs=()
+
+for file in sumo/campaigns/*.yaml; do
+    if [ -f "$file" ]; then
+        basename_file=$(basename "$file")
+        
+        # Skip template.yaml
+        if [ "$basename_file" = "template.yaml" ]; then
+            continue
+        fi
+        
+        # Extract campaign info from YAML
+        campaign_name=$(grep -m1 "^  name:" "$file" | cut -d'"' -f2)
+        if [ -z "$campaign_name" ]; then
+            campaign_name=$(grep -m1 "^  name:" "$file" | sed 's/^  name: //')
+        fi
+        
+        campaign_desc=$(grep -m1 "^  description:" "$file" | cut -d'"' -f2)
+        if [ -z "$campaign_desc" ]; then
+            campaign_desc=$(grep -m1 "^  description:" "$file" | sed 's/^  description: //')
+        fi
+        
+        # Extract duration
+        duration=$(grep -m1 "duration_hours:" "$file" | sed 's/.*duration_hours: *//' | sed 's/ *#.*//')
+        if [ -n "$duration" ]; then
+            # Convert to readable format
+            if (( $(echo "$duration < 1" | bc -l) )); then
+                duration_text="$(echo "$duration * 60" | bc | cut -d'.' -f1) minutes"
+            else
+                duration_text="${duration} hours"
+            fi
+        else
+            duration_text="unknown duration"
+        fi
+        
+        # Count stages
+        stage_count=$(grep -c "^\s*- name:" "$file")
+        
+        campaigns+=("$file")
+        campaign_names+=("$campaign_name")
+        campaign_descs+=("$campaign_desc (${stage_count} stages, ${duration_text})")
+    fi
+done
 
 # Display campaigns
 for i in "${!campaigns[@]}"; do
-    IFS=':' read -r file desc <<< "${campaigns[$i]}"
-    campaign_name=$(grep "name:" "$file" 2>/dev/null | head -1 | cut -d'"' -f2)
-    echo -e "  ${YELLOW}$((i+1))${NC}. $campaign_name"
-    echo "     $desc"
+    echo -e "  ${YELLOW}$((i+1))${NC}. ${campaign_names[$i]}"
+    echo "     ${campaign_descs[$i]}"
     echo ""
 done
 
@@ -84,7 +122,7 @@ fi
 if [[ "$choice" == "L" ]] || [[ "$choice" == "l" ]]; then
     read -p "Enter campaign number for details (1-${#campaigns[@]}): " detail_choice
     if [[ "$detail_choice" -ge 1 ]] && [[ "$detail_choice" -le "${#campaigns[@]}" ]]; then
-        campaign_file=$(echo "${campaigns[$((detail_choice-1))]}" | cut -d':' -f1)
+        campaign_file="${campaigns[$((detail_choice-1))]}"
         echo ""
         echo -e "${BLUE}Campaign Details:${NC}"
         echo "-------------------"
@@ -114,8 +152,8 @@ if [[ "$choice" -lt 1 ]] || [[ "$choice" -gt "${#campaigns[@]}" ]]; then
 fi
 
 # Get selected campaign
-campaign_file=$(echo "${campaigns[$((choice-1))]}" | cut -d':' -f1)
-campaign_name=$(grep "name:" "$campaign_file" | head -1 | cut -d'"' -f2)
+campaign_file="${campaigns[$((choice-1))]}"
+campaign_name="${campaign_names[$((choice-1))]}"
 
 echo ""
 echo -e "${BLUE}============================================================${NC}"
