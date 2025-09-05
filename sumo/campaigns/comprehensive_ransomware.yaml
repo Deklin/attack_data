@@ -249,7 +249,7 @@ campaign:
       timeline_position: 75  # 75% of 6 hours = 4.5 hours
       techniques:
         - technique_id: "T1486"
-          dataset: "datasets/attack_techniques/T1486/ransomware_notes/ransomware_notes.yml"
+          dataset: "datasets/attack_techniques/T1486/sam_sam_note/sam_sam_note.yml"
           events_limit: 0
           notes: "CRITICAL: Ransomware execution - locker.exe deployed"
           
@@ -283,7 +283,7 @@ campaign:
       timeline_position: 92  # 92% of 6 hours = 5.5 hours
       techniques:
         - technique_id: "T1486"
-          dataset: "datasets/attack_techniques/T1486/ransomware_notes/ransomware_notes.yml"
+          dataset: "datasets/attack_techniques/T1486/sam_sam_note/sam_sam_note.yml"
           events_limit: 0
           notes: "Deploy ransom note: README_IMPORTANT.txt"
           

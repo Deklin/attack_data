@@ -212,9 +212,39 @@ main() {
     
     # If no campaign specified, show interactive menu
     if [ -z "$CAMPAIGN_FILE" ]; then
-        list_campaigns
+        # Build array of campaigns
+        campaigns=()
+        for file in "$SCRIPT_DIR/campaigns"/*.yaml; do
+            if [ -f "$file" ]; then
+                basename_file=$(basename "$file")
+                # Skip template.yaml
+                if [ "$basename_file" != "template.yaml" ]; then
+                    campaigns+=("$basename_file")
+                fi
+            fi
+        done
+        
+        # Display numbered list
+        echo -e "${BLUE}📁 Available campaigns:${NC}"
         echo ""
-        echo -e "${YELLOW}📝 Enter campaign file name (or 'q' to quit):${NC}"
+        for i in "${!campaigns[@]}"; do
+            num=$((i + 1))
+            file="${campaigns[$i]}"
+            
+            # Extract campaign name from YAML
+            campaign_name=$(grep -m1 "^  name:" "$SCRIPT_DIR/campaigns/$file" | cut -d'"' -f2)
+            if [ -z "$campaign_name" ]; then
+                campaign_name=$(grep -m1 "^  name:" "$SCRIPT_DIR/campaigns/$file" | sed 's/^  name: //')
+            fi
+            
+            echo -e "  ${BOLD}[$num]${NC} $file"
+            if [ -n "$campaign_name" ]; then
+                echo -e "       ${CYAN}→ $campaign_name${NC}"
+            fi
+            echo ""
+        done
+        
+        echo -e "${YELLOW}📝 Enter campaign number or file name (or 'q' to quit):${NC}"
         read -r campaign_choice
         
         if [ "$campaign_choice" = "q" ] || [ "$campaign_choice" = "quit" ]; then
@@ -222,7 +252,20 @@ main() {
             exit 0
         fi
         
-        CAMPAIGN_FILE="$campaign_choice"
+        # Check if input is a number
+        if [[ "$campaign_choice" =~ ^[0-9]+$ ]]; then
+            # Select by number
+            idx=$((campaign_choice - 1))
+            if [ "$idx" -ge 0 ] && [ "$idx" -lt "${#campaigns[@]}" ]; then
+                CAMPAIGN_FILE="${campaigns[$idx]}"
+            else
+                echo -e "${RED}❌ Invalid number: $campaign_choice${NC}"
+                exit 1
+            fi
+        else
+            # Use as filename
+            CAMPAIGN_FILE="$campaign_choice"
+        fi
         
         # Ask if user wants to save output
         echo ""
