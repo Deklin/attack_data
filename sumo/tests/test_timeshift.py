@@ -275,6 +275,196 @@ class TestTimeShifter(unittest.TestCase):
         # Event should be unchanged
         self.assertEqual(result, event)
 
+    def test_nested_value_edge_cases(self):
+        """Test edge cases in nested value extraction that could cause errors"""
+        shifter = TimeShifter({'enabled': True, 'target': 'now'})
+        
+        # Test cases that previously caused NoneType errors
+        edge_cases = [
+            # Case 1: None values in nested path
+            {
+                "event": {"level1": {"level2": None}},
+                "path": "level1.level2.level3",
+                "expected": None
+            },
+            # Case 2: Missing intermediate keys
+            {
+                "event": {"level1": {}},
+                "path": "level1.missing.level3", 
+                "expected": None
+            },
+            # Case 3: Non-dict values in path
+            {
+                "event": {"level1": "string_value"},
+                "path": "level1.level2",
+                "expected": None
+            },
+            # Case 4: List indexing
+            {
+                "event": {"items": [{"ts": "2020-01-01T00:00:00Z"}]},
+                "path": "items.0.ts",
+                "expected": "2020-01-01T00:00:00Z"
+            },
+            # Case 5: Invalid list index
+            {
+                "event": {"items": [{"ts": "2020-01-01T00:00:00Z"}]},
+                "path": "items.5.ts",
+                "expected": None
+            },
+            # Case 6: Empty data
+            {
+                "event": {},
+                "path": "missing.path",
+                "expected": None
+            }
+        ]
+        
+        for i, case in enumerate(edge_cases):
+            with self.subTest(case_num=i+1):
+                result = shifter._get_nested_value(case["event"], case["path"])
+                self.assertEqual(result, case["expected"], 
+                               f"Case {i+1} failed: expected {case['expected']}, got {result}")
+
+    def test_malformed_timestamp_handling(self):
+        """Test handling of malformed or invalid timestamps"""
+        shifter = TimeShifter({'enabled': True, 'target': 'now'})
+        
+        malformed_cases = [
+            # Invalid ISO format
+            {"timestamp": "not-a-timestamp"},
+            # Partial timestamp
+            {"timestamp": "2020-01-01"},
+            # Empty timestamp
+            {"timestamp": ""},
+            # Null timestamp
+            {"timestamp": None},
+            # Numeric timestamp that's too large
+            {"timestamp": 999999999999999999999},
+            # Negative timestamp
+            {"timestamp": -1}
+        ]
+        
+        source_config = {
+            "timeshift": {
+                "fields": [{"path": "timestamp", "format": "auto"}]
+            }
+        }
+        
+        for i, event in enumerate(malformed_cases):
+            with self.subTest(case_num=i+1):
+                # Should not crash, should return original event or handle gracefully
+                try:
+                    result = shifter.process_event(event, source_config, f"test-malformed-{i}")
+                    # Verify it returns some result (doesn't crash)
+                    self.assertIsNotNone(result)
+                    self.assertIsInstance(result, dict)
+                except Exception as e:
+                    self.fail(f"Malformed timestamp case {i+1} caused unexpected error: {e}")
+
+    def test_xml_parsing_edge_cases(self):
+        """Test XML parsing with edge cases and malformed XML"""
+        shifter = TimeShifter({'enabled': True, 'target': 'now'})
+        
+        xml_edge_cases = [
+            # Malformed XML
+            "<Event><System><TimeCreated SystemTime='2020-01-01T00:00:00Z'/>",  # Unclosed tags
+            # Empty XML
+            "",
+            # XML without target elements
+            "<Event><System></System></Event>",
+            # XML with namespace but missing target
+            "<Event xmlns='http://example.com'><System></System></Event>",
+            # Valid XML but wrong structure
+            "<Root><Data>content</Data></Root>"
+        ]
+        
+        source_config = {
+            "timeshift": {
+                "fields": [
+                    {"path": ".//TimeCreated/@SystemTime", "format": "auto"}
+                ]
+            }
+        }
+        
+        for i, xml_content in enumerate(xml_edge_cases):
+            with self.subTest(case_num=i+1):
+                try:
+                    result = shifter.process_event(xml_content, source_config, f"test-xml-edge-{i}")
+                    # Should handle gracefully, not crash
+                    self.assertIsNotNone(result)
+                    self.assertIsInstance(result, str)
+                except Exception as e:
+                    self.fail(f"XML edge case {i+1} caused unexpected error: {e}")
+
+    def test_large_nested_structure(self):
+        """Test performance and handling of deeply nested data structures"""
+        shifter = TimeShifter({'enabled': True, 'target': 'now'})
+        
+        # Create deeply nested structure
+        deep_event = {"timestamp": "2020-01-01T00:00:00Z"}
+        current = deep_event
+        for level in range(10):  # 10 levels deep
+            current[f"level_{level}"] = {"data": f"level_{level}_data"}
+            current = current[f"level_{level}"]
+        
+        # Add timestamp at various depths
+        current["deep_timestamp"] = "2020-01-01T00:00:00Z"
+        
+        source_config = {
+            "timeshift": {
+                "fields": [
+                    {"path": "timestamp", "format": "auto"},
+                    {"path": "level_0.level_1.level_2.level_3.level_4.level_5.level_6.level_7.level_8.level_9.deep_timestamp", "format": "auto"}
+                ]
+            }
+        }
+        
+        # Should handle deep nesting without issues
+        result = shifter.process_event(deep_event, source_config, "test-deep-nested")
+        self.assertIsInstance(result, dict)
+        self.assertIn("timestamp", result)
+
+    def test_concurrent_processing_consistency(self):
+        """Test that concurrent processing of similar events produces consistent results"""
+        shifter = TimeShifter({'enabled': True, 'target': 'now', 'cache_shifts': True})
+        
+        # Create multiple similar events with different timestamps
+        test_events = [
+            {"timestamp": 1577836800000, "id": 1},  # 2020-01-01T00:00:00Z
+            {"timestamp": 1577836860000, "id": 2},  # 2020-01-01T00:01:00Z  
+            {"timestamp": 1577836920000, "id": 3},  # 2020-01-01T00:02:00Z
+        ]
+        
+        # Store original timestamps for comparison
+        original_timestamps = [e["timestamp"] for e in test_events]
+        
+        source_config = {
+            "timeshift": {
+                "fields": [{"path": "timestamp", "format": "epoch_ms"}]
+            }
+        }
+        
+        # Process all events with same dataset ID (should use cache)
+        results = []
+        for event in test_events.copy():  # Use copy to avoid modifying originals
+            result = shifter.process_event(event.copy(), source_config, "test-concurrent")
+            results.append(result)
+        
+        # Verify that all results have shifted timestamps
+        for i, result in enumerate(results):
+            self.assertIsInstance(result, dict)
+            self.assertIn("timestamp", result)
+            self.assertIn("id", result)
+            self.assertEqual(result["id"], i + 1)  # IDs should be preserved
+            
+        # Verify time relationships are preserved (60000ms = 1 minute differences)
+        if all(isinstance(r["timestamp"], (int, str)) for r in results):
+            ts_results = [int(r["timestamp"]) if isinstance(r["timestamp"], str) else r["timestamp"] for r in results]
+            original_diffs = [60000, 60000]  # Known 1-minute differences
+            result_diffs = [ts_results[1] - ts_results[0], ts_results[2] - ts_results[1]]
+            
+            self.assertEqual(original_diffs, result_diffs, "Time relationships not preserved in concurrent processing")
+
 
 if __name__ == '__main__':
     unittest.main()

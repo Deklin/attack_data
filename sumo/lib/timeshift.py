@@ -103,18 +103,34 @@ class TimeShifter:
             parts = path.split('.')
             current = data
             for part in parts:
+                # Check if current is None or not a dict/list
+                if current is None:
+                    return None
+                if not isinstance(current, (dict, list)):
+                    return None
+                    
                 # Handle wildcards
                 if '*' in part:
                     # Simple wildcard support - just get first matching
-                    pattern = part.replace('*', '.*')
-                    for key in current.keys():
-                        if re.match(pattern, key):
-                            current = current[key]
-                            break
+                    if isinstance(current, dict):
+                        pattern = part.replace('*', '.*')
+                        for key in current.keys():
+                            if re.match(pattern, key):
+                                current = current[key]
+                                break
+                        else:
+                            return None
                     else:
                         return None
-                elif part in current:
+                elif isinstance(current, dict) and part in current:
                     current = current[part]
+                elif isinstance(current, list) and part.isdigit():
+                    # Handle list indexing
+                    idx = int(part)
+                    if 0 <= idx < len(current):
+                        current = current[idx]
+                    else:
+                        return None
                 else:
                     return None
             return str(current) if current is not None else None
