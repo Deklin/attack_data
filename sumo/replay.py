@@ -164,18 +164,22 @@ class SumoReplay:
         file_size = file_path.stat().st_size
         print(f"     Size: {file_size / (1024*1024):.2f} MB")
         
-        if dry_run:
-            print(f"     🔍 DRY RUN - would send to {source_info['name']}")
-            return
-            
-        # Process and send events
-        events_sent = self._send_file(
+        # Generate JSONL output (always, even in dry-run)
+        jsonl_file, events_processed = self._generate_jsonl(
             file_path, 
             source_info, 
             sourcetype,
             metadata,
             limit
         )
+        
+        if dry_run:
+            print(f"     🔍 DRY RUN - would send to {source_info['name']}")
+            print(f"     📁 Output saved to: {jsonl_file}")
+            return
+            
+        # Send events from JSONL file (like campaign_runner)
+        events_sent = self._send_from_jsonl(jsonl_file, source_info['url'])
         
         print(f"     ✓ Sent {events_sent} events")
         self.stats['files_processed'] += 1
@@ -197,15 +201,17 @@ class SumoReplay:
             
         return None
         
-    def _send_file(self, file_path: Path, source_info: Dict, sourcetype: str,
-                   dataset_metadata: Dict, limit: Optional[int]) -> int:
-        """Stream, convert, and send file to Sumo Logic"""
-        url = source_info['url']
+    def _generate_jsonl(self, file_path: Path, source_info: Dict, sourcetype: str,
+                        dataset_metadata: Dict, limit: Optional[int]) -> tuple:
+        """Generate JSONL file with processed events (with timeshift applied)
+        
+        Returns:
+            Tuple of (jsonl_file_path, events_processed)
+        """
         batch_size = source_info.get('batch_size', 1)
         conversion_type = source_info.get('conversion')
         
-        events_sent = 0
-        errors = 0
+        events_processed = 0
         total_batches = 0
         
         # Track time range
@@ -236,8 +242,8 @@ class SumoReplay:
             total_batches += 1
             
             # Apply limit if specified
-            if limit and events_sent + len(batch) > limit:
-                batch = batch[:limit - events_sent]
+            if limit and events_processed + len(batch) > limit:
+                batch = batch[:limit - events_processed]
                 print(f"     Limiting to {limit} events total")
                 
             # Track original time range (before shift)
@@ -272,7 +278,7 @@ class SumoReplay:
                         if shifted_max_time is None or timestamp > shifted_max_time:
                             shifted_max_time = timestamp
                 
-            # Save to JSONL output file for debugging (same format as campaign_runner)
+            # Save to JSONL output file (same format as campaign_runner)
             with open(output_file, 'a', encoding='utf-8') as f:
                 for event in batch:
                     # Create wrapper with sourcetype metadata like campaign_runner
@@ -296,43 +302,14 @@ class SumoReplay:
                         }
                     f.write(json.dumps(output_line) + '\n')
             
-            # Prepare payload for sending
-            payload, content_type = SumoSender.prepare_payload(batch)
+            events_processed += len(batch)
             
-            # Send to Sumo using the extracted sender
-            try:
-                response = SumoSender.send_batch(
-                    url, batch, timeout=30,
-                    max_retries=3,  # Standard retries for replay
-                    backoff_factor=2
-                )
-                
-                if response.status_code == 200:
-                    events_sent += len(batch)
-                    self.stats['events_sent'] += len(batch)
-                    self.stats['bytes_sent'] += len(payload)
-                    
-                    # Progress indicator for large files
-                    if total_batches % 10 == 0:
-                        print(f"       Sent {events_sent} events...")
-                else:
-                    errors += 1
-                    self.stats['events_failed'] += len(batch)
-                    if errors <= 3:  # Only show first few errors
-                        print(f"     ⚠️  HTTP {response.status_code}: {response.text[:100]}")
-                        
-            except Exception as e:
-                errors += 1
-                self.stats['events_failed'] += len(batch)
-                if errors <= 3:
-                    print(f"     ⚠️  Error sending: {e}")
-                    
-            # Rate limiting
-            if self.config.get('ingestion', {}).get('delay_between_batches'):
-                time.sleep(self.config['ingestion']['delay_between_batches'] / 1000)
+            # Progress indicator for large files
+            if total_batches % 10 == 0:
+                print(f"       Processed {events_processed} events...")
                 
             # Stop if we've hit the limit
-            if limit and events_sent >= limit:
+            if limit and events_processed >= limit:
                 break
                 
         # Display time range summary if available  
@@ -352,7 +329,7 @@ class SumoReplay:
                 print(f"        Shifted by: {shift_days} days into the future")
         
         # Write metadata file (same format as campaign_runner)
-        if events_sent > 0:
+        if events_processed > 0:
             metadata = {
                 'dataset': dataset_metadata.get('name', file_path.name),
                 'dataset_id': dataset_metadata.get('id', 'unknown'),
@@ -361,9 +338,8 @@ class SumoReplay:
                 'sourcetype': sourcetype,
                 'conversion': conversion_type,
                 'statistics': {
-                    'total_events': events_sent,
+                    'total_events': events_processed,
                     'total_batches': total_batches,
-                    'total_errors': errors,
                     'batch_size': batch_size
                 },
                 'output_file': output_file.name
@@ -389,6 +365,96 @@ class SumoReplay:
             print(f"     📁 Output saved to: {output_file}")
             print(f"     📊 Metadata: {metadata_file}")
         
+        return output_file, events_processed
+        
+    def _send_from_jsonl(self, jsonl_file: Path, url: str) -> int:
+        """Send events from JSONL file to Sumo (like campaign_runner)
+        
+        Returns:
+            Number of events sent
+        """
+        events_sent = 0
+        errors = 0
+        
+        # Read all events from JSONL
+        events = []
+        with open(jsonl_file, 'r') as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                    
+                # Parse the wrapper to get raw event
+                try:
+                    wrapper = json.loads(line)
+                    raw_event = wrapper.get('_raw', line)
+                    events.append(raw_event)
+                except:
+                    events.append(line)
+        
+        if not events:
+            return 0
+            
+        # Send in batches (using config batch size)
+        batch_size = self.config.get('ingestion', {}).get('batch_size', 100)
+        
+        for i in range(0, len(events), batch_size):
+            batch = events[i:i+batch_size]
+            
+            # Determine if this is XML or JSON based on first event
+            is_xml = batch[0].strip().startswith('<')
+            
+            if is_xml:
+                # XML events - send as raw XML with newlines
+                payload = '\n'.join(batch)
+                content_type = 'text/plain'
+            else:
+                # JSON events - ensure they're proper NDJSON
+                json_lines = []
+                for event_str in batch:
+                    try:
+                        if event_str.strip():
+                            event_obj = json.loads(event_str)
+                            json_lines.append(json.dumps(event_obj))
+                    except json.JSONDecodeError:
+                        # If not valid JSON, keep as-is
+                        json_lines.append(event_str)
+                
+                # Send as newline-delimited JSON
+                payload = '\n'.join(json_lines)
+                content_type = 'text/plain'  # NDJSON uses text/plain
+            
+            # Use SumoSender to send with retries
+            try:
+                response = SumoSender.send_raw(
+                    url, 
+                    payload,
+                    content_type,
+                    timeout=30,
+                    max_retries=3,
+                    backoff_factor=2
+                )
+                
+                if response.status_code == 200:
+                    events_sent += len(batch)
+                    self.stats['events_sent'] += len(batch)
+                    self.stats['bytes_sent'] += len(payload.encode('utf-8'))
+                else:
+                    errors += 1
+                    self.stats['events_failed'] += len(batch)
+                    if errors <= 3:
+                        print(f"     ⚠️  HTTP {response.status_code}: {response.text[:100]}")
+                        
+            except Exception as e:
+                errors += 1
+                self.stats['events_failed'] += len(batch)
+                if errors <= 3:
+                    print(f"     ⚠️  Error sending: {e}")
+                    
+            # Rate limiting
+            if self.config.get('ingestion', {}).get('delay_between_batches'):
+                time.sleep(self.config['ingestion']['delay_between_batches'] / 1000)
+                
         return events_sent
         
     def _extract_primary_timestamp(self, event: Dict, source_info: Dict):
