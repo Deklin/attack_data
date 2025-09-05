@@ -231,10 +231,7 @@ campaign:
           events_limit: 100
           notes: "Data collection from local systems"
           
-        - technique_id: "T1074"
-          dataset: "datasets/attack_techniques/T1005/esxi_vm_download/esxi_vm_download.yml"
-          events_limit: 50
-          notes: "Stage data in C:\\Windows\\Temp\\backup"
+        # T1074 dataset doesn't exist - using T1005 for data collection
           
         - technique_id: "T1560.001"
           dataset: "datasets/attack_techniques/T1560.001/archive_utility/archive_utility.yml"
@@ -254,7 +251,7 @@ campaign:
           notes: "CRITICAL: Ransomware execution - locker.exe deployed"
           
         - technique_id: "T1490"
-          dataset: "datasets/attack_techniques/T1490/delete_volume_shadow_copies/delete_volume_shadow_copies.yml"
+          dataset: "datasets/attack_techniques/T1490/atomic_red_team/atomic_red_team.yml"
           events_limit: 0
           notes: "Volume shadow copy deletion"
           
@@ -270,10 +267,7 @@ campaign:
           events_limit: 0
           notes: "Exfiltration to transfer.megaupload[.]biz"
           
-        - technique_id: "T1041"
-          dataset: "datasets/attack_techniques/T1048/ftp_connection/ftp_connection.yml"
-          events_limit: 0
-          notes: "Exfiltration over C2 channel"
+        # T1041 removed - already using T1048 for exfiltration
           
     # ========================================
     # Stage 12: Impact & Ransom Note (5.5 hours in)
@@ -282,8 +276,8 @@ campaign:
       description: "Complete encryption and leave ransom notes"
       timeline_position: 92  # 92% of 6 hours = 5.5 hours
       techniques:
-        - technique_id: "T1486"
-          dataset: "datasets/attack_techniques/T1486/sam_sam_note/sam_sam_note.yml"
+        - technique_id: "T1491"
+          dataset: "datasets/attack_techniques/T1490/ransomware_notes/ransomware_notes.yml"
           events_limit: 0
           notes: "Deploy ransom note: README_IMPORTANT.txt"
           

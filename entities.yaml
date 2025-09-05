@@ -1,0 +1,56 @@
+  entities:
+    # ============================================
+    # Auto-generated entity replacement mappings
+    # Review and modify as needed
+    # ============================================
+    
+    domain_controllers:
+      original:
+        - "win-dc-469"
+        - "win-dc-8537412"
+        - "win-dc-mhaag-attack-range-325.attackrange.local"
+        - "win-dc-770.attackrange.local"
+        - "win-dc-11"
+      replacement: "CORP-DC01.contoso.local"
+      # Domain controllers should have consistent naming
+
+    workstations:
+      original:
+        - "win-host-5"
+        - "win-host-5.attackrange.local"
+        - "WIN-HOST-TESTUSER-0169D9D7.key"
+        - "WIN-HOST-5"
+        - "ar-win-2"
+      replacement: "CORP-WKS"
+      # Workstations will be numbered sequentially (CORP-WKS01, CORP-WKS02, etc.)
+
+    external_ips:
+      original:
+        - "73.204.247.3"
+        - "73.57.69.77"
+        - "95.90.199.24"
+        - "24.34.89.42"
+        - "66.176.252.11"
+      replacement: "185.220.101.45"
+      # External IPs can represent C2 or attacker infrastructure
+
+    aws_accounts:
+      original:
+        - "121521347698"
+      replacement: "123456789012"
+      # AWS account ID should be consistent
+
+    aws_users:
+      original:
+        - "rhino_escalate"
+        - "root"
+        - "rod_cli"
+      replacement: "prod-admin"
+      # AWS IAM user naming
+
+    o365_users:
+      original:
+        - "user@contoso.onmicrosoft.com"
+      replacement: "john.smith@contoso.onmicrosoft.com"
+      # Office 365 user accounts
+
